@@ -1,9 +1,9 @@
 // Electron main process: owns the window, the app menu, native dialogs and all
 // file-system access. The renderer (the React app) reaches these only through
 // the small API exposed in preload.cjs.
-import { app, BrowserWindow, dialog, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,8 +45,23 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
 }
 
+const themeFile = () => path.join(app.getPath('userData'), 'theme.json');
+
+/** The theme chosen last time, applied before the page loads. */
+function restoreTheme() {
+  try {
+    const { theme } = JSON.parse(readFileSync(themeFile(), 'utf8'));
+    if (theme === 'light' || theme === 'dark' || theme === 'system') nativeTheme.themeSource = theme;
+  } catch {
+    // First run: follow the system.
+  }
+}
+
 function createWindow() {
+  restoreTheme();
   win = new BrowserWindow({
+    // Matches --bg in styles.css, so the window isn't white while the page loads.
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121211' : '#f4f2ee',
     width: 1280,
     height: 860,
     minWidth: 720,
@@ -369,6 +384,14 @@ function registerIpc() {
     const file = r.filePaths[0];
     if ((await fs.stat(file)).size > 20 * 1024 * 1024) throw new Error('That file is too large to be a NaNo Writer data file.');
     return { path: file, text: await fs.readFile(file, 'utf8') };
+  });
+
+  /** Light/dark for the window frame, menu bar, right-click menus and file dialogs. */
+  handle('setTheme', async (theme) => {
+    if (theme !== 'light' && theme !== 'dark' && theme !== 'system') return;
+    nativeTheme.themeSource = theme;
+    // Remembered so the next window opens in the right colours before the page loads.
+    await fs.writeFile(themeFile(), JSON.stringify({ theme })).catch(() => {});
   });
 
   /** The page has saved everything; the window may close now. */

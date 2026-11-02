@@ -38,7 +38,11 @@ export interface Settings {
   defaultSaveDir: string | null;
   /** Desktop only: the folder the last open/save/export dialog ended up in. */
   lastDir: string | null;
+  /** Light or dark colours; null until chosen, meaning "follow the system setting". */
+  theme: Theme | null;
 }
+
+export type Theme = 'light' | 'dark';
 
 export interface AppState {
   docs: Record<string, WritingDoc>;
@@ -56,7 +60,7 @@ const DAILY_KEY = `${PREFIX}daily`;
 const SETTINGS_KEY = `${PREFIX}settings`;
 
 const DEFAULT_SETTINGS: Settings = {
-  goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null,
+  goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null, theme: null,
 };
 
 function readJSON<T>(key: string): T | null {
@@ -253,6 +257,20 @@ async function initDesktop() {
 
 if (desktop) void initDesktop();
 
+/**
+ * Applies the colour theme: data-theme on <html> switches the CSS colours
+ * (styles.css), and on the desktop the window frame and menus follow too.
+ * index.html sets data-theme before the app loads, so there's no flash of
+ * the wrong colours; this keeps it in step afterwards.
+ */
+function applyTheme(theme: Theme | null) {
+  if (theme) document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+  desktop?.setTheme(theme ?? 'system');
+}
+
+applyTheme(state.settings.theme);
+
 /** Drops a document from the list (and storage). Its words stay credited to the days they were written. */
 function forgetDoc(id: string) {
   const docs = { ...state.docs };
@@ -394,6 +412,11 @@ export const actions = {
 
   setWeekStartsOn(weekStartsOn: 0 | 1) {
     updateSettings({ weekStartsOn });
+  },
+
+  setTheme(theme: Theme) {
+    updateSettings({ theme });
+    applyTheme(theme);
   },
 
   setDefaultSaveDir(dir: string | null) {
