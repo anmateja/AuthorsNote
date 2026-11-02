@@ -5,7 +5,8 @@ import { Metrics } from './pages/Metrics';
 import { Settings } from './pages/Settings';
 import { Write } from './pages/Write';
 import { Icon } from './components/Icon';
-import { useAppState } from './lib/store';
+import { saveEverything, useAppState } from './lib/store';
+import { UpdateBanner } from './components/UpdateBanner';
 import { desktop } from './lib/desktop';
 import { useDocCommands } from './lib/useDocCommands';
 
@@ -27,11 +28,16 @@ function useDesktopIntegration() {
       // save / saveAs / export are handled by the editor page.
     });
     const offOpen = desktop.onOpenPath((path) => commands.openPaths([path]).catch(report));
+    // The window is closing: finish saving first, then let it close.
+    const offClose = desktop.onPrepareClose(() => {
+      saveEverything().finally(() => desktop!.readyToClose());
+    });
     // Files double-clicked in Explorer before the window was ready.
     desktop.takePendingOpens().then((paths) => commands.openPaths(paths)).catch(report);
     return () => {
       offMenu();
       offOpen();
+      offClose();
     };
   }, []);
 }
@@ -57,6 +63,7 @@ function Layout() {
         </nav>
       </header>
       {storageError && <div className="banner error" role="alert">{storageError}</div>}
+      {desktop && <UpdateBanner />}
       <main>
         <Outlet />
       </main>

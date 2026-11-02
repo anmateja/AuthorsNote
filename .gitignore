@@ -2,3 +2,5 @@ node_modules
 dist
 pdfs
 release
+.env.release
+dev-app-update.yml

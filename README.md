@@ -23,13 +23,18 @@ The browser and desktop versions have separate commands.
 | `npm run dev` | Runs the app at http://localhost:5173 while you develop (changes reload instantly) |
 | `npm run build` | Builds a static site in `dist/` that you can host anywhere |
 
+The browser version needs no updater: once you upload a new build to your host, visitors get
+it the next time they open or refresh the page. Their documents and word counts are kept,
+because they live in the browser's storage, not in the site's files.
+
 ### Desktop version
 
 | Command | What it does |
 |---|---|
 | `npm run desktop:dev` | Runs the desktop app against the Vite dev server (changes reload instantly) |
 | `npm run desktop:start` | Builds, then runs the desktop app as it will ship |
-| `npm run desktop:dist` | Builds the installer: `release/NaNo Writer Setup <version>.exe` |
+| `npm run desktop:dist` | Builds the installer locally: `release/NaNo Writer Setup <version>.exe` (signed only if signing is set up) |
+| `npm run desktop:release` | Builds, signs and uploads a release that installed apps update to. See [docs/RELEASING.md](docs/RELEASING.md) |
 
 Don't host the output of `desktop:build` (which `desktop:start` and `desktop:dist` run) as a
 website. It uses relative file paths meant for loading from disk, so on a website every page
@@ -61,6 +66,10 @@ What's different on the desktop:
 - **Right-click menu:** spelling suggestions and *Add to dictionary* for a misspelled word,
   then Cut, Copy, Paste and Select All. With text selected in the document, it also has
   *Delete* and *Delete, keep word credit*.
+- **Automatic updates:** the installed app checks for a new version shortly after starting and
+  every 4 hours, downloads it in the background, and offers *Restart now*. Otherwise it installs
+  the next time you quit. Settings shows the version and has *Check for updates*. Publishing
+  updates (and code signing) is explained in [docs/RELEASING.md](docs/RELEASING.md).
 - Double-clicking a `.nwd` file opens it in NaNo Writer (after installing).
 - **Removing documents:** on Home, *Remove from list* takes a document off your list and leaves
   its file where it is (open it again any time with *Open document*). *Delete* moves the file
@@ -123,6 +132,9 @@ The old binary `.doc` format and Apple `.pages` files aren't supported. Save the
 - `src/lib/metricsData.ts`: the word-count backup file format and the "keep the larger number" merge
 - `src/lib/useDocCommands.ts`: new / open / import, shared by buttons and the desktop menu
 - `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
+- `electron/updates.mjs`: automatic updates (electron-updater)
+- `electron-builder.config.cjs`: installer, code signing and update-publishing settings
+- `scripts/release.mjs`: `npm run desktop:release`
 - `electron/preload.cjs`: the bridge that exposes the main process's API to the app as `window.desktop`
 
 ## Notes

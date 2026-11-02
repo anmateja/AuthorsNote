@@ -3,6 +3,7 @@ import { actions, resolveSaveDir, useAppState } from '../lib/store';
 import { desktop, isDesktop } from '../lib/desktop';
 import { Icon } from '../components/Icon';
 import { MetricsTransfer } from '../components/MetricsTransfer';
+import { UpdatesSetting } from '../components/UpdatesSetting';
 
 export function Settings() {
   const { settings } = useAppState();
@@ -60,6 +61,8 @@ export function Settings() {
       </section>
 
       <MetricsTransfer />
+
+      {isDesktop && <UpdatesSetting />}
 
       <section className="card settings-section">
         <h2 className="section-title">Charts</h2>

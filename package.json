@@ -14,7 +14,8 @@
     "desktop:dev": "node scripts/desktop-dev.mjs",
     "desktop:build": "tsc --noEmit && vite build --mode desktop",
     "desktop:start": "npm run desktop:build && electron .",
-    "desktop:dist": "npm run desktop:build && electron-builder --win"
+    "desktop:dist": "npm run desktop:build && electron-builder --config electron-builder.config.cjs --win --publish never",
+    "desktop:release": "node scripts/release.mjs"
   },
   "devDependencies": {
     "@tiptap/core": "^3.32.0",
@@ -42,34 +43,7 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.5"
   },
-  "build": {
-    "appId": "com.nanowriter.app",
-    "productName": "NaNo Writer",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "package.json"
-    ],
-    "win": {
-      "target": [
-        "nsis"
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "perMachine": false
-    },
-    "fileAssociations": [
-      {
-        "ext": "nwd",
-        "name": "NaNo Writer document",
-        "description": "NaNo Writer document",
-        "role": "Editor"
-      }
-    ]
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }

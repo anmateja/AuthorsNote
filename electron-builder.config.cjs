@@ -1,0 +1,55 @@
+// electron-builder settings for the Windows desktop app.
+//
+// This is a script rather than a "build" section in package.json so that code
+// signing can switch on only when its settings are present. Local builds
+// (`npm run desktop:dist`) work without them and are simply unsigned;
+// `npm run desktop:release` requires them (see scripts/release.mjs).
+
+const env = process.env;
+
+/**
+ * Azure Artifact Signing (formerly Trusted Signing). The account and
+ * certificate-profile names come from the Azure portal; the login itself is
+ * read by Microsoft's signing tool from AZURE_TENANT_ID, AZURE_CLIENT_ID and
+ * AZURE_CLIENT_SECRET.
+ */
+const signing =
+  env.AZURE_TENANT_ID && env.AZURE_CLIENT_ID && env.AZURE_CLIENT_SECRET &&
+  env.NW_SIGN_ENDPOINT && env.NW_SIGN_ACCOUNT && env.NW_SIGN_PROFILE && env.NW_SIGN_PUBLISHER
+    ? {
+        endpoint: env.NW_SIGN_ENDPOINT, // e.g. https://eus.codesigning.azure.net/
+        codeSigningAccountName: env.NW_SIGN_ACCOUNT,
+        certificateProfileName: env.NW_SIGN_PROFILE,
+        // Must match the certificate's subject name exactly. It's also written
+        // into the app so the updater only installs updates signed by this publisher.
+        publisherName: env.NW_SIGN_PUBLISHER,
+      }
+    : undefined;
+
+/** @type {import('electron-builder').Configuration} */
+module.exports = {
+  appId: 'com.nanowriter.app',
+  productName: 'NaNo Writer',
+  directories: { output: 'release' },
+  files: ['dist/**/*', 'electron/**/*', 'package.json'],
+  win: {
+    target: ['nsis'],
+    ...(signing ? { azureSignOptions: signing } : {}),
+  },
+  nsis: { oneClick: false, allowToChangeInstallationDirectory: true, perMachine: false },
+  fileAssociations: [
+    { ext: 'nwd', name: 'NaNo Writer document', description: 'NaNo Writer document', role: 'Editor' },
+  ],
+  // Where releases are published, and where the installed app looks for updates
+  // (written into the app as resources/app-update.yml). A separate public repo,
+  // so the source code can stay private while anyone can download updates.
+  publish: [
+    {
+      provider: 'github',
+      owner: env.NW_RELEASE_OWNER || 'anmateja',
+      repo: env.NW_RELEASE_REPO || 'nano-writer-releases',
+      // Releases start as drafts: nobody gets an update until you press Publish on GitHub.
+      releaseType: 'draft',
+    },
+  ],
+};

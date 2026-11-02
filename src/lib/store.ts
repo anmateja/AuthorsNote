@@ -171,6 +171,30 @@ function scheduleFileSave(id: string) {
   }).catch((e) => setState({ storageError: `Couldn't save "${state.docs[id]?.title}": ${errorText(e)}` }));
 }
 
+/** Editors with unsaved changes register a function that saves them now. */
+const flushers = new Set<() => void>();
+
+export function registerFlusher(flush: () => void) {
+  flushers.add(flush);
+  return () => {
+    flushers.delete(flush);
+  };
+}
+
+/**
+ * Saves anything still pending and waits until every document file is written.
+ * Used before the desktop window closes or restarts to install an update.
+ */
+export async function saveEverything() {
+  flushers.forEach((flush) => flush());
+  // A queue can gain a new task while we wait (e.g. a save after a rename), so repeat until it's quiet.
+  for (let round = 0; round < 5; round++) {
+    const pending = [...fileQueues.values()];
+    await Promise.all(pending);
+    if ([...fileQueues.values()].every((p, i) => p === pending[i]) && fileQueues.size === pending.length) return;
+  }
+}
+
 /** Stores a document: the list entry in localStorage, and (desktop) the content in its file. */
 function putDoc(doc: WritingDoc, extra: Partial<AppState> = {}, { saveFile = true } = {}) {
   const { status: _status, ...stored } = doc;
