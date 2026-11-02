@@ -23,7 +23,7 @@ export interface Settings {
 
 export interface AppState {
   docs: Record<string, WritingDoc>;
-  /** Net words written per day (can dip below zero on a heavy-editing day). */
+  /** Net words credited per day: deletions subtract, but never below zero. */
   daily: Record<DayKey, number>;
   settings: Settings;
   storageError: string | null;
@@ -143,11 +143,15 @@ export const actions = {
     return id;
   },
 
-  /** Saves editor content; the change in word count is added to (or taken from) today's tally. */
-  saveContent(id: string, content: JSONContent, wordCount: number) {
+  /**
+   * Saves editor content and adds `credit` (words gained or lost since the last
+   * save, as worked out by CreditTracker) to today's tally, never taking it below zero.
+   */
+  saveContent(id: string, content: JSONContent, wordCount: number, credit: number) {
     const doc = state.docs[id];
     if (!doc) return;
-    const daily = addToToday(wordCount - doc.wordCount);
+    const today = state.daily[todayKey()] ?? 0;
+    const daily = addToToday(credit < 0 ? Math.max(credit, -Math.max(0, today)) : credit);
     putDoc({ ...doc, content, wordCount, updatedAt: Date.now() }, { daily });
     if (state.settings.lastEditedId !== id) updateSettings({ lastEditedId: id });
   },
