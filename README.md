@@ -12,6 +12,34 @@ npm run dev
 
 Then open http://localhost:5173. `npm run build` produces a static site in `dist/`.
 
+## Desktop app (Windows)
+
+The same app also runs as a Windows desktop app built with Electron. There, each document is a
+`.nwd` file on your computer instead of an entry in browser storage.
+
+| Command | What it does |
+|---|---|
+| `npm run desktop:dev` | Runs the desktop app against the Vite dev server (changes reload instantly) |
+| `npm run desktop:start` | Builds, then runs the desktop app as it will ship |
+| `npm run desktop:dist` | Builds the installer: `release/NaNo Writer Setup <version>.exe` |
+
+What's different on the desktop:
+
+- **New documents are saved straight away** as a file in the default folder:
+  `Documents\NaNo Writer`, or the folder chosen in **Settings**. The file is named after the
+  title, and renaming the title renames the file (until you use *Save as*).
+- **Every open, save and export uses the Windows file dialogs**, which start in the last folder
+  you used. Export picks the format from the dialog's *Save as type* list.
+- **The app remembers where every document is.** Home lists each one with its folder, and a
+  file that was moved or deleted outside the app is marked *File not found*, so you can point
+  the app at its new location.
+- **File menu:** New (Ctrl+N), Open (Ctrl+O), Import (Ctrl+Shift+O), Save (Ctrl+S),
+  Save As (Ctrl+Shift+S), Export (Ctrl+E) and Settings (Ctrl+,).
+- Double-clicking a `.nwd` file opens it in NaNo Writer (after installing).
+- Deleting a document moves its file to the Recycle Bin.
+- Daily word counts, goals and settings are stored in the app's own profile folder, not in
+  the documents.
+
 ## Pages
 
 - **Home** (`/`): today, this week and this month at a glance, a words-per-day chart for the week (Chart/Table toggle), and links to continue your last file, start a new one, import, export and view metrics. Also lists all your documents.
@@ -48,7 +76,11 @@ The old binary `.doc` format and Apple `.pages` files aren't supported. Save the
 - `src/lib/exporters.ts` / `src/lib/importers.ts`: file conversion
 - `src/lib/extensions.ts`: TipTap editor extensions shared by the editor, import and export
 - `src/components/WordsChart.tsx`: bar chart with a table view
-- `src/pages/`: Home, Metrics, Write
+- `src/pages/`: Home, Metrics, Settings, Write
+- `src/lib/desktop.ts`: the desktop API's types, and the `.nwd` file format
+- `src/lib/useDocCommands.ts`: new / open / import, shared by buttons and the desktop menu
+- `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
+- `electron/preload.cjs`: the bridge that exposes the main process's API to the app as `window.desktop`
 
 ## Notes
 

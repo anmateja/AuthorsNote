@@ -1,0 +1,32 @@
+// Exposes a small, fixed API to the React app as `window.desktop`.
+// Must be CommonJS: sandboxed preload scripts can't be ES modules.
+const { contextBridge, ipcRenderer } = require('electron');
+
+const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
+
+const listen = (channel) => (callback) => {
+  const handler = (_event, value) => callback(value);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+};
+
+contextBridge.exposeInMainWorld('desktop', {
+  platform: process.platform,
+  defaultDocsDir: call('defaultDocsDir'),
+  pickFolder: call('pickFolder'),
+  openDocDialog: call('openDocDialog'),
+  readDoc: call('readDoc'),
+  writeDoc: call('writeDoc'),
+  createDoc: call('createDoc'),
+  renameDoc: call('renameDoc'),
+  saveDocAs: call('saveDocAs'),
+  chooseExportPath: call('chooseExportPath'),
+  writeExport: call('writeExport'),
+  importDialog: call('importDialog'),
+  exists: call('exists'),
+  trashDoc: call('trashDoc'),
+  showInFolder: call('showInFolder'),
+  takePendingOpens: call('takePendingOpens'),
+  onMenu: listen('menu'),
+  onOpenPath: listen('open-path'),
+});

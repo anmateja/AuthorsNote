@@ -2,6 +2,16 @@ import { useSyncExternalStore } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { EMPTY_DOC } from './extensions';
 import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
+import { desktop, dirName, parseDoc, serializeDoc } from './desktop';
+
+/**
+ * Where a document's content is:
+ * - web app: in localStorage with everything else (status is always 'ready').
+ * - desktop app: in its own .nwd file at `filePath`. localStorage keeps only the
+ *   list entry, and the content is read from the file at startup ('loading'),
+ *   or marked 'missing' if the file has gone.
+ */
+export type DocStatus = 'ready' | 'loading' | 'missing';
 
 export interface WritingDoc {
   id: string;
@@ -10,6 +20,11 @@ export interface WritingDoc {
   wordCount: number;
   createdAt: number;
   updatedAt: number;
+  /** Desktop only: the .nwd file holding this document. */
+  filePath?: string;
+  /** Desktop only: the file name was chosen by the app, so it follows the title when renamed. */
+  autoNamed?: boolean;
+  status?: DocStatus;
 }
 
 export interface Settings {
@@ -19,6 +34,10 @@ export interface Settings {
   countSince: DayKey | null;
   lastEditedId: string | null;
   weekStartsOn: 0 | 1;
+  /** Desktop only: folder new documents are saved in; null means Documents\NaNo Writer. */
+  defaultSaveDir: string | null;
+  /** Desktop only: the folder the last open/save/export dialog ended up in. */
+  lastDir: string | null;
 }
 
 export interface AppState {
@@ -36,7 +55,9 @@ const DOC_PREFIX = `${PREFIX}doc:`;
 const DAILY_KEY = `${PREFIX}daily`;
 const SETTINGS_KEY = `${PREFIX}settings`;
 
-const DEFAULT_SETTINGS: Settings = { goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0 };
+const DEFAULT_SETTINGS: Settings = {
+  goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null,
+};
 
 function readJSON<T>(key: string): T | null {
   try {
@@ -54,7 +75,11 @@ function load(): AppState {
       const key = localStorage.key(i);
       if (!key?.startsWith(DOC_PREFIX)) continue;
       const doc = readJSON<WritingDoc>(key);
-      if (doc?.id) docs[doc.id] = doc;
+      if (!doc?.id) continue;
+      // Desktop list entries carry no content; it's read from the file by initDesktop().
+      docs[doc.id] = doc.filePath
+        ? { ...doc, content: EMPTY_DOC, status: 'loading' }
+        : { ...doc, status: 'ready' };
     }
   } catch {
     // Storage unavailable (private mode etc.): start empty.
@@ -75,11 +100,13 @@ function setState(next: Partial<AppState>) {
   listeners.forEach((l) => l());
 }
 
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 function write(key: string, value: unknown) {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
-    if (state.storageError) setState({ storageError: null });
+    if (state.storageError?.includes('browser storage')) setState({ storageError: null });
   } catch (e) {
     setState({
       storageError:
@@ -116,9 +143,45 @@ function addToToday(delta: number): Record<DayKey, number> {
   return next;
 }
 
-function putDoc(doc: WritingDoc, extra: Partial<AppState> = {}) {
-  write(DOC_PREFIX + doc.id, doc);
+// ---------- document files (desktop) ----------
+
+/**
+ * File operations for a document run one at a time, in order, so a rename can't
+ * race a save. Each save writes the document as it is when the save runs, and
+ * at most one save per document waits in the queue.
+ */
+const fileQueues = new Map<string, Promise<void>>();
+const saveQueued = new Set<string>();
+
+function enqueueFileTask<T>(id: string, task: () => Promise<T>): Promise<T> {
+  const run = (fileQueues.get(id) ?? Promise.resolve()).then(task);
+  fileQueues.set(id, run.then(() => {}, () => {}));
+  return run;
+}
+
+function scheduleFileSave(id: string) {
+  if (!desktop || saveQueued.has(id)) return;
+  saveQueued.add(id);
+  enqueueFileTask(id, async () => {
+    saveQueued.delete(id);
+    const doc = state.docs[id];
+    if (!doc?.filePath || doc.status !== 'ready') return;
+    await desktop!.writeDoc(doc.filePath, serializeDoc(doc));
+    if (state.storageError) setState({ storageError: null });
+  }).catch((e) => setState({ storageError: `Couldn't save "${state.docs[id]?.title}": ${errorText(e)}` }));
+}
+
+/** Stores a document: the list entry in localStorage, and (desktop) the content in its file. */
+function putDoc(doc: WritingDoc, extra: Partial<AppState> = {}, { saveFile = true } = {}) {
+  const { status: _status, ...stored } = doc;
+  write(DOC_PREFIX + doc.id, doc.filePath ? { ...stored, content: undefined } : stored);
   setState({ docs: { ...state.docs, [doc.id]: doc }, ...extra });
+  if (saveFile && doc.filePath) scheduleFileSave(doc.id);
+}
+
+function updateDoc(id: string, patch: Partial<WritingDoc>, opts?: { saveFile?: boolean }) {
+  const doc = state.docs[id];
+  if (doc) putDoc({ ...doc, ...patch }, {}, opts);
 }
 
 function updateSettings(patch: Partial<Settings>) {
@@ -127,18 +190,64 @@ function updateSettings(patch: Partial<Settings>) {
   setState({ settings });
 }
 
+/** The folder new documents go in: the one chosen in Settings, or Documents\NaNo Writer. */
+async function saveDir(): Promise<string> {
+  const chosen = state.settings.defaultSaveDir;
+  if (chosen && (await desktop!.exists(chosen))) return chosen;
+  return desktop!.defaultDocsDir();
+}
+
+/** Reads a document file. Opening isn't writing, so no words are credited. */
+async function readDocFile(path: string) {
+  return parseDoc(await desktop!.readDoc(path));
+}
+
+const samePath = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+/** Desktop startup: read every listed document's file, and move any browser-only documents into files. */
+async function initDesktop() {
+  for (const doc of Object.values(state.docs)) {
+    if (doc.filePath) {
+      try {
+        if (!(await desktop!.exists(doc.filePath))) throw new Error('missing');
+        const file = await readDocFile(doc.filePath);
+        updateDoc(doc.id, { ...file, status: 'ready' }, { saveFile: false });
+      } catch {
+        updateDoc(doc.id, { status: 'missing' }, { saveFile: false });
+      }
+    } else {
+      // Created before this was a desktop app (e.g. in the dev server's browser storage).
+      try {
+        const filePath = await desktop!.createDoc(await saveDir(), doc.title, serializeDoc(doc));
+        updateDoc(doc.id, { filePath, autoNamed: true, status: 'ready' }, { saveFile: false });
+      } catch (e) {
+        setState({ storageError: `Couldn't move "${doc.title}" into a file: ${errorText(e)}` });
+      }
+    }
+  }
+}
+
+if (desktop) void initDesktop();
+
+// ---------- actions ----------
+
 export const actions = {
-  createDoc(title = 'Untitled document', content: JSONContent = EMPTY_DOC, wordCount = 0): string {
+  /** Creates a document. On desktop it's saved straight away as a file in the default folder. */
+  async createDoc(title = 'Untitled document', content: JSONContent = EMPTY_DOC, wordCount = 0): Promise<string> {
     const now = Date.now();
-    const doc: WritingDoc = { id: newId(), title, content, wordCount, createdAt: now, updatedAt: now };
-    putDoc(doc);
+    const doc: WritingDoc = { id: newId(), title, content, wordCount, createdAt: now, updatedAt: now, status: 'ready' };
+    if (desktop) {
+      doc.filePath = await desktop.createDoc(await saveDir(), title, serializeDoc(doc));
+      doc.autoNamed = true;
+    }
+    putDoc(doc, {}, { saveFile: false });
     updateSettings({ lastEditedId: doc.id });
     return doc.id;
   },
 
   /** Creates a document from an imported file and credits its words to today. */
-  importDoc(title: string, content: JSONContent, wordCount: number): string {
-    const id = actions.createDoc(title, content, wordCount);
+  async importDoc(title: string, content: JSONContent, wordCount: number): Promise<string> {
+    const id = await actions.createDoc(title, content, wordCount);
     setState({ daily: addToToday(wordCount) });
     return id;
   },
@@ -162,17 +271,77 @@ export const actions = {
     if (doc && doc.wordCount !== wordCount) putDoc({ ...doc, wordCount });
   },
 
+  /** Renames a document. On desktop, an app-named file is renamed to match. */
   renameDoc(id: string, title: string) {
     const doc = state.docs[id];
-    if (doc) putDoc({ ...doc, title, updatedAt: Date.now() });
+    if (!doc || doc.title === title) return;
+    updateDoc(id, { title, updatedAt: Date.now() });
+    if (desktop && doc.filePath && doc.autoNamed) {
+      enqueueFileTask(id, async () => {
+        const current = state.docs[id];
+        if (!current?.filePath) return;
+        const filePath = await desktop!.renameDoc(current.filePath, current.title);
+        if (filePath !== current.filePath) updateDoc(id, { filePath }, { saveFile: false });
+      }).catch((e) => setState({ storageError: `Couldn't rename the file: ${errorText(e)}` }));
+    }
   },
 
-  deleteDoc(id: string) {
+  /** Removes a document. On desktop its file goes to the Recycle Bin. */
+  async deleteDoc(id: string) {
+    const doc = state.docs[id];
+    if (desktop && doc?.filePath) {
+      const filePath = doc.filePath;
+      await enqueueFileTask(id, () => desktop!.trashDoc(filePath));
+    }
     const docs = { ...state.docs };
     delete docs[id];
     write(DOC_PREFIX + id, null);
     setState({ docs });
     if (state.settings.lastEditedId === id) updateSettings({ lastEditedId: null });
+  },
+
+  /** Desktop: opens .nwd files, adding them to the list. Returns the opened documents' ids. */
+  async openPaths(paths: string[]): Promise<string[]> {
+    const ids: string[] = [];
+    for (const path of paths) {
+      const known = Object.values(state.docs).find((d) => samePath(d.filePath, path));
+      const file = await readDocFile(path);
+      if (known) {
+        // Re-read it: the file may have been changed or restored since.
+        updateDoc(known.id, { ...file, status: 'ready' }, { saveFile: false });
+        ids.push(known.id);
+      } else {
+        const doc: WritingDoc = { id: newId(), ...file, filePath: path, autoNamed: false, status: 'ready' };
+        putDoc(doc, {}, { saveFile: false });
+        ids.push(doc.id);
+      }
+      updateSettings({ lastDir: dirName(path) });
+    }
+    if (ids.length) updateSettings({ lastEditedId: ids[ids.length - 1] });
+    return ids;
+  },
+
+  /** Desktop: asks for a new location and saves a copy there, which becomes this document's file. */
+  async saveAs(id: string): Promise<string | null> {
+    const doc = state.docs[id];
+    if (!desktop || !doc) return null;
+    const start = state.settings.lastDir ?? (doc.filePath ? dirName(doc.filePath) : null);
+    const filePath = await enqueueFileTask(id, () => desktop!.saveDocAs(start, doc.title, serializeDoc(state.docs[id])));
+    if (!filePath) return null;
+    updateDoc(id, { filePath, autoNamed: false, status: 'ready' }, { saveFile: false });
+    updateSettings({ lastDir: dirName(filePath) });
+    return filePath;
+  },
+
+  /** Desktop: points a document whose file has moved at its new location. */
+  async relocate(id: string): Promise<boolean> {
+    if (!desktop) return false;
+    const [path] = await desktop.openDocDialog(state.settings.lastDir);
+    if (!path) return false;
+    const file = await readDocFile(path);
+    updateDoc(id, { ...file, filePath: path, autoNamed: false, status: 'ready' }, { saveFile: false });
+    updateSettings({ lastDir: dirName(path) });
+    return true;
   },
 
   markOpened(id: string) {
@@ -190,7 +359,18 @@ export const actions = {
   setWeekStartsOn(weekStartsOn: 0 | 1) {
     updateSettings({ weekStartsOn });
   },
+
+  setDefaultSaveDir(dir: string | null) {
+    updateSettings({ defaultSaveDir: dir });
+  },
+
+  setLastDir(dir: string) {
+    updateSettings({ lastDir: dir });
+  },
 };
 
 export const goalFor = (s: Settings, month: MonthKey = toMonthKey(new Date())) =>
   s.goals[month] ?? DEFAULT_GOAL;
+
+/** Desktop: the folder new documents will be saved in (for display). */
+export const resolveSaveDir = () => (desktop ? saveDir() : Promise.resolve(null));

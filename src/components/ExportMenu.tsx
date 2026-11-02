@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { EXPORT_FORMATS, type ExportFormat } from '../lib/exportFormats';
-import type { WritingDoc } from '../lib/store';
+import { actions, getState, type WritingDoc } from '../lib/store';
+import { dirName, isDesktop } from '../lib/desktop';
 import { Icon } from './Icon';
 
 interface Props {
@@ -44,6 +45,14 @@ export function ExportMenu({ getDoc, label = 'Export', className = 'btn', align 
     }
   };
 
+  if (isDesktop) {
+    return (
+      <button className={className} onClick={() => exportToDisk(getDoc, setBusy)} disabled={busy}>
+        <Icon name="download" /> {busy ? 'Exporting…' : label ? `${label}…` : ''}
+      </button>
+    );
+  }
+
   return (
     <div className="menu" ref={ref}>
       <button className={className} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} disabled={busy}>
@@ -58,4 +67,21 @@ export function ExportMenu({ getDoc, label = 'Export', className = 'btn', align 
       )}
     </div>
   );
+}
+
+/** Desktop export: Windows save dialog, then write. Shared with the File › Export menu item. */
+export async function exportToDisk(getDoc: () => WritingDoc | undefined, setBusy: (busy: boolean) => void = () => {}) {
+  const doc = getDoc();
+  if (!doc) return;
+  setBusy(true);
+  try {
+    const { exportDocToDisk } = await import('../lib/exporters');
+    const start = getState().settings.lastDir ?? (doc.filePath ? dirName(doc.filePath) : null);
+    const path = await exportDocToDisk(doc, start);
+    if (path) actions.setLastDir(dirName(path));
+  } catch (e) {
+    alert(`Export failed: ${e instanceof Error ? e.message : e}`);
+  } finally {
+    setBusy(false);
+  }
 }
