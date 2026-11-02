@@ -19,11 +19,39 @@ export function Settings() {
     if (dir) actions.setDefaultSaveDir(dir);
   };
 
+  // The theme in effect: the chosen one, or the system's while none is chosen.
+  const shownTheme = settings.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
   const chosenMissing = !!settings.defaultSaveDir && !!saveDir && saveDir !== settings.defaultSaveDir;
 
   return (
     <div className="page">
       <h1 className="page-title">Settings</h1>
+
+      <section className="card settings-section">
+        <h2 className="section-title">Appearance</h2>
+        <div className="setting">
+          <div>
+            <div className="setting-label" id="theme-label">Theme</div>
+            {!settings.theme && (
+              <p className="muted setting-help">Following your {isDesktop ? 'Windows' : 'system'} setting until you choose.</p>
+            )}
+          </div>
+          <div className="segmented large" role="radiogroup" aria-labelledby="theme-label">
+            {(['light', 'dark'] as const).map((t) => (
+              <button
+                key={t}
+                role="radio"
+                aria-checked={shownTheme === t}
+                className={shownTheme === t ? 'active' : ''}
+                onClick={() => actions.setTheme(t)}
+              >
+                <Icon name={t === 'light' ? 'sun' : 'moon'} /> {t === 'light' ? 'Light' : 'Dark'}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
 
       <section className="card settings-section">
         <h2 className="section-title">Saving</h2>

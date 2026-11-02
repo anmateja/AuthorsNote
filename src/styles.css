@@ -1,3 +1,12 @@
+/*
+ * Colours. Light is the default. Dark applies when Settings says "Dark"
+ * (data-theme="dark" on <html>), or when nothing is chosen and the system is dark.
+ *
+ * --accent is the brand purple: buttons, the NaNo Writer name, highlights.
+ * --accent-text is the same purple adjusted so small text stays readable on
+ * each background (links, the active toolbar button, icons).
+ * --series-1 is the chart colour, kept separate from the brand on purpose.
+ */
 :root {
   color-scheme: light;
   --bg: #f4f2ee;
@@ -5,11 +14,12 @@
   --surface-2: #f0eee9;
   --border: #e2dfd8;
   --grid: #e8e6e1;
-  --hover: rgba(42, 120, 214, 0.08);
+  --hover: rgba(169, 73, 214, 0.1);
   --text: #0b0b0b;
   --text-2: #52514e;
   --text-muted: #6f6e69;
-  --accent: #2a78d6;
+  --accent: #a949d6;
+  --accent-text: #9b3ec9;
   --accent-ink: #ffffff;
   --series-1: #2a78d6;
   --danger: #c4372f;
@@ -21,19 +31,40 @@
   --font-doc: 'Times New Roman', Georgia, serif;
 }
 
+/* The dark values are listed twice: once for "Dark" chosen in Settings, once
+   for "nothing chosen yet, and the system is dark". */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #121211;
+  --surface: #1a1a19;
+  --surface-2: #232321;
+  --border: #2f2f2c;
+  --grid: #2c2c2a;
+  --hover: rgba(169, 73, 214, 0.18);
+  --text: #f0efec;
+  --text-2: #c3c2b7;
+  --text-muted: #9a998f;
+  --accent-text: #c48ae6;
+  --series-1: #3987e5;
+  --danger: #e66767;
+  --paper: #1e1e1d;
+  --paper-text: #ecebe6;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root:not([data-theme]) {
     color-scheme: dark;
     --bg: #121211;
     --surface: #1a1a19;
     --surface-2: #232321;
     --border: #2f2f2c;
     --grid: #2c2c2a;
-    --hover: rgba(57, 135, 229, 0.12);
+    --hover: rgba(169, 73, 214, 0.18);
     --text: #f0efec;
     --text-2: #c3c2b7;
     --text-muted: #9a998f;
-    --accent: #3987e5;
+    --accent-text: #c48ae6;
     --series-1: #3987e5;
     --danger: #e66767;
     --paper: #1e1e1d;
@@ -105,6 +136,7 @@ main { flex: 1; display: flex; flex-direction: column; }
 .segmented { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 2px; }
 .segmented button { border: none; background: transparent; padding: 4px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; color: var(--text-2); }
 .segmented button.active { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.segmented.large button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px; font-size: 14px; }
 
 .menu { position: relative; display: inline-block; }
 .menu-list {
@@ -167,7 +199,7 @@ main { flex: 1; display: flex; flex-direction: column; }
 .action:hover { border-color: var(--accent); }
 .action > span { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .action small { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.action .icon { color: var(--accent); }
+.action .icon { color: var(--accent-text); }
 .action.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .action.primary .icon, .action.primary small { color: var(--accent-ink); opacity: .9; }
 .export-action { cursor: default; }
@@ -238,7 +270,7 @@ main { flex: 1; display: flex; flex-direction: column; }
   border: none; background: transparent; border-radius: 6px; cursor: pointer; font-size: 15px; color: var(--text-2);
 }
 .tb-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
-.tb-btn.active { background: var(--hover); color: var(--accent); }
+.tb-btn.active { background: var(--hover); color: var(--accent-text); }
 .tb-btn:disabled { opacity: .35; cursor: default; }
 .tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 6px; }
 .tb-select { height: 32px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; max-width: 160px; }
@@ -273,7 +305,7 @@ main { flex: 1; display: flex; flex-direction: column; }
 .prose hr { border: none; text-align: center; margin: 1.4em 0; }
 .prose hr::after { content: '*   *   *'; letter-spacing: .2em; color: var(--text-muted); }
 .prose hr.ProseMirror-selectednode { outline: 2px solid var(--accent); }
-.prose a { color: var(--accent); }
+.prose a { color: var(--accent-text); }
 .prose mark { border-radius: 2px; padding: 0 1px; color: inherit; }
 .prose ul, .prose ol { padding-left: 1.6em; margin: 0.4em 0; }
 .prose table { border-collapse: collapse; width: 100%; margin: 1em 0; table-layout: fixed; }

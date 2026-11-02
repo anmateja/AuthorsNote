@@ -19,6 +19,8 @@ export interface DesktopApi {
   trashDoc(path: string): Promise<void>;
   showInFolder(path: string): Promise<void>;
   takePendingOpens(): Promise<string[]>;
+  /** Makes the window frame, menus and dialogs light or dark to match the app. */
+  setTheme(theme: 'light' | 'dark' | 'system'): Promise<void>;
   /** Shows a Save dialog for a metrics backup and writes it. Returns the path, or null if cancelled. */
   saveDataFile(startDir: string | null, defaultName: string, text: string): Promise<string | null>;
   /** Shows an Open dialog for a metrics backup. Returns its path and text, or null if cancelled. */
