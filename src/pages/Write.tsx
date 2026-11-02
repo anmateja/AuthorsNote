@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
+import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
 import { Toolbar } from '../components/Toolbar';
+import { EditorContextMenu } from '../components/EditorContextMenu';
 import { ExportMenu } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
 import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
 import { countWordsInNode } from '../lib/wordcount';
+import { CreditTracker, KeepCreditDelete } from '../lib/credit';
 import { actions, getState, goalFor, useAppState, type WritingDoc } from '../lib/store';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
 
@@ -38,22 +40,27 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
   const [saved, setSaved] = useState(true);
   const timer = useRef<number | undefined>(undefined);
   const editorRef = useRef<Editor | null>(null);
+  const tracker = useRef<CreditTracker | null>(null);
+  // Credit earned (or lost) since the last save; added to today's total on save.
+  const pendingCredit = useRef(0);
+  const [live, setLive] = useState({ words: doc.wordCount, pending: 0 });
 
-  // Persist the editor's current content. The difference from the last saved
-  // word count is added to today's tally, so deleting words subtracts from it.
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
     timer.current = undefined;
     const editor = editorRef.current;
     if (!editor) return;
     const json = editor.state.doc.toJSON();
-    actions.saveContent(doc.id, json, countWordsInNode(editor.state.doc));
+    actions.saveContent(doc.id, json, countWordsInNode(editor.state.doc), pendingCredit.current);
+    pendingCredit.current = 0;
+    setLive((l) => ({ ...l, pending: 0 }));
     setSaved(true);
   }, [doc.id]);
 
   const editor = useEditor({
     extensions: [
       ...baseExtensions,
+      KeepCreditDelete,
       Placeholder.configure({ placeholder: 'Once upon a time…' }),
     ],
     content: doc.content,
@@ -61,8 +68,17 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
     editorProps: { attributes: { class: 'prose', spellcheck: 'true' } },
     onCreate: ({ editor: e }) => {
       editorRef.current = e;
+      tracker.current = new CreditTracker(e.state);
       // Content may be normalised on load; re-baseline so that isn't counted as writing.
-      actions.rebaseline(doc.id, countWordsInNode(e.state.doc));
+      actions.rebaseline(doc.id, tracker.current.words);
+      setLive({ words: tracker.current.words, pending: 0 });
+    },
+    onTransaction: ({ editor: e, transaction }) => {
+      const t = tracker.current;
+      if (!t || !transaction.docChanged) return;
+      const today = (getState().daily[todayKey()] ?? 0) + pendingCredit.current;
+      pendingCredit.current += t.apply(transaction, e.state, today);
+      setLive({ words: t.words, pending: pendingCredit.current });
     },
     onUpdate: ({ editor: e }) => {
       editorRef.current = e;
@@ -71,12 +87,6 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
       timer.current = window.setTimeout(flush, SAVE_DELAY_MS);
     },
   });
-
-  // Live word count of the document (counted on every change).
-  const liveCount = useEditorState({
-    editor,
-    selector: ({ editor: e }) => (e ? countWordsInNode(e.state.doc) : doc.wordCount),
-  }) ?? doc.wordCount;
 
   useEffect(() => {
     actions.markOpened(doc.id);
@@ -95,9 +105,8 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
   }, [notice]);
 
   const { daily, settings } = useAppState();
-  // Show today's total including words typed since the last save.
-  const pending = liveCount - (getState().docs[doc.id]?.wordCount ?? liveCount);
-  const todayWords = (daily[todayKey()] ?? 0) + pending;
+  // Show today's total including credit not yet saved.
+  const todayWords = Math.max(0, (daily[todayKey()] ?? 0) + live.pending);
   const target = Math.ceil(goalFor(settings) / daysInMonth(new Date()));
 
   return (
@@ -123,12 +132,14 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
 
       <div className="paper-scroll">
         <div className="paper">
-          <EditorContent editor={editor} />
+          <EditorContextMenu editor={editor}>
+            <EditorContent editor={editor} />
+          </EditorContextMenu>
         </div>
       </div>
 
       <footer className="status-bar" aria-live="polite">
-        <span><strong>{fmtNum(liveCount)}</strong> words in document</span>
+        <span><strong>{fmtNum(live.words)}</strong> words in document</span>
         <span>
           <strong>{fmtNum(todayWords)}</strong> written today
           <span className="progress inline" aria-hidden="true">

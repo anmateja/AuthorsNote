@@ -22,7 +22,12 @@ Then open http://localhost:5173. `npm run build` produces a static site in `dist
 
 - Each document keeps its last saved word count. On every save (about 0.4 s after you stop typing) the
   *difference* is added to today's total, so typing increases it and deleting decreases it.
-  A day's total is net and can go below zero if you cut more than you write.
+  Deleting never takes today's total below zero.
+- **Delete, keep word credit:** select text, right-click it and choose *Delete, keep word credit*
+  (or press Ctrl+Shift+Backspace). The words leave the document but not today's total.
+  Undoing or redoing that deletion doesn't change today's total either.
+- Undo and redo give back or take away exactly what the original edit counted. So undoing a
+  deletion that hit the zero floor doesn't award free words. The logic is in `src/lib/credit.ts`.
 - Importing a file creates a new document and adds its whole word count to today.
 - Deleting a document does not remove the words already credited to past days.
 - Words are runs of letters and digits, so "don't" and "well-known" each count as one word.
