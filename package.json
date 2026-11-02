@@ -2,14 +2,21 @@
   "name": "nano-writer",
   "private": true,
   "version": "0.1.0",
+  "description": "A NaNoWriMo word processor that tracks daily word counts.",
+  "author": "Aster Mateja",
   "type": "module",
+  "main": "electron/main.mjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "desktop:dev": "node scripts/desktop-dev.mjs",
+    "desktop:build": "tsc --noEmit && vite build --mode desktop",
+    "desktop:start": "npm run desktop:build && electron .",
+    "desktop:dist": "npm run desktop:build && electron-builder --win"
   },
-  "dependencies": {
+  "devDependencies": {
     "@tiptap/core": "^3.32.0",
     "@tiptap/extension-highlight": "^3.32.0",
     "@tiptap/extension-table": "^3.32.0",
@@ -19,20 +26,50 @@
     "@tiptap/pm": "^3.32.0",
     "@tiptap/react": "^3.32.0",
     "@tiptap/starter-kit": "^3.32.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
     "docx": "^9.14.0",
+    "electron": "^45.2.1",
+    "electron-builder": "^26.18.0",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.0",
     "marked": "^18.1.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.4",
-    "recharts": "^3.10.1"
-  },
-  "devDependencies": {
-    "@types/react": "^19.3.0",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.2",
+    "recharts": "^3.10.1",
     "typescript": "^7.0.2",
     "vite": "^8.3.5"
+  },
+  "build": {
+    "appId": "com.nanowriter.app",
+    "productName": "NaNo Writer",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false
+    },
+    "fileAssociations": [
+      {
+        "ext": "nwd",
+        "name": "NaNo Writer document",
+        "description": "NaNo Writer document",
+        "role": "Editor"
+      }
+    ]
   }
 }

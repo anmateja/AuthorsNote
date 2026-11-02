@@ -1,9 +1,11 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { WordsChart } from '../components/WordsChart';
 import { ExportMenu } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
 import { Icon } from '../components/Icon';
-import { actions, getState, goalFor, useAppState } from '../lib/store';
+import { actions, getState, goalFor, useAppState, type WritingDoc } from '../lib/store';
+import { desktop, dirName, isDesktop } from '../lib/desktop';
+import { useDocCommands } from '../lib/useDocCommands';
 import { buildDays, sumRange } from '../lib/series';
 import {
   addDays, daysInMonth, fmtNum, fmtShort, fmtWeekday, startOfMonth, startOfWeek, toDayKey, todayKey,
@@ -20,7 +22,7 @@ const timeAgo = (t: number) => {
 
 export function Home() {
   const { docs, daily, settings } = useAppState();
-  const navigate = useNavigate();
+  const { newDoc, openDocs } = useDocCommands();
   const now = new Date();
   const today = todayKey();
 
@@ -34,8 +36,6 @@ export function Home() {
 
   const sorted = Object.values(docs).sort((a, b) => b.updatedAt - a.updatedAt);
   const last = (settings.lastEditedId && docs[settings.lastEditedId]) || sorted[0];
-
-  const newDoc = () => navigate(`/write/${actions.createDoc()}`);
 
   return (
     <div className="page">
@@ -80,6 +80,12 @@ export function Home() {
           <Icon name="plus" size={22} />
           <span><strong>New document</strong><small>Start a blank page</small></span>
         </button>
+        {isDesktop && (
+          <button className="action" onClick={openDocs}>
+            <Icon name="open" size={22} />
+            <span><strong>Open document</strong><small>A .nwd file from your computer</small></span>
+          </button>
+        )}
         <ImportButton className="action">
           <Icon name="upload" size={22} />
           <span><strong>Import file</strong><small>.docx .odt .rtf .md .txt .html</small></span>
@@ -95,7 +101,7 @@ export function Home() {
               <strong>Export</strong>
               <small>{last.title}</small>
             </span>
-            <ExportMenu getDoc={() => getState().docs[last.id]} label="Format" className="btn small" />
+            <ExportMenu getDoc={() => getState().docs[last.id]} label={isDesktop ? 'Export' : 'Format'} className="btn small" />
           </div>
         ) : null}
       </section>
@@ -110,21 +116,43 @@ export function Home() {
               <li key={d.id}>
                 <Link to={`/write/${d.id}`} className="doc-link">
                   <Icon name="file" />
-                  <span className="doc-title">{d.title || 'Untitled document'}</span>
+                  <span className="doc-name">
+                    <span className="doc-title">{d.title || 'Untitled document'}</span>
+                    {d.filePath && <span className="doc-path" title={d.filePath}>{dirName(d.filePath)}</span>}
+                  </span>
                 </Link>
-                <span className="doc-meta">{fmtNum(d.wordCount)} words · {timeAgo(d.updatedAt)}</span>
+                {d.status === 'missing' ? (
+                  <span className="badge warning">File not found</span>
+                ) : (
+                  <span className="doc-meta">{fmtNum(d.wordCount)} words · {timeAgo(d.updatedAt)}</span>
+                )}
                 <span className="doc-actions">
-                  <ExportMenu getDoc={() => getState().docs[d.id]} label="" className="icon-btn" />
-                  <button
-                    className="icon-btn"
-                    title="Delete document"
-                    aria-label={`Delete ${d.title}`}
-                    onClick={() => {
-                      if (confirm(`Delete "${d.title}"? This can't be undone. Your daily word counts are kept.`)) actions.deleteDoc(d.id);
-                    }}
-                  >
-                    <Icon name="trash" />
-                  </button>
+                  {d.filePath && d.status !== 'missing' && (
+                    <button className="icon-btn" title="Show in folder" aria-label={`Show ${d.title} in folder`} onClick={() => desktop!.showInFolder(d.filePath!)}>
+                      <Icon name="folder" />
+                    </button>
+                  )}
+                  {d.status === 'ready' && <ExportMenu getDoc={() => getState().docs[d.id]} label="" className="icon-btn" />}
+                  {d.filePath && (
+                    <button
+                      className="icon-btn"
+                      title="Remove from list (keep the file)"
+                      aria-label={`Remove ${d.title} from list`}
+                      onClick={() => confirmRemove(d)}
+                    >
+                      <Icon name="listRemove" />
+                    </button>
+                  )}
+                  {d.status !== 'missing' && (
+                    <button
+                      className="icon-btn"
+                      title={d.filePath ? 'Delete (move the file to the Recycle Bin)' : 'Delete document'}
+                      aria-label={`Delete ${d.title}`}
+                      onClick={() => confirmDelete(d)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  )}
                 </span>
               </li>
             ))}
@@ -133,4 +161,25 @@ export function Home() {
       </section>
     </div>
   );
+}
+
+function confirmDelete(d: WritingDoc) {
+  const message = d.filePath
+    ? `Delete "${d.title}"? Its file will be moved to the Recycle Bin. Your daily word counts are kept.\n\n` +
+      'To keep the file and only take it off this list, use Remove from list instead.'
+    : `Delete "${d.title}"? This can't be undone. Your daily word counts are kept.`;
+  if (confirm(message)) {
+    actions.deleteDoc(d.id).catch((e) => alert(`Couldn't delete: ${e instanceof Error ? e.message : e}`));
+  }
+}
+
+/** Desktop: takes a document off the list, leaving its file alone. */
+function confirmRemove(d: WritingDoc) {
+  const message = d.status === 'missing'
+    ? `Remove "${d.title}" from your document list? Its file can't be found.`
+    : `Remove "${d.title}" from your document list?\n\nThe file stays at:\n${d.filePath}\n\n` +
+      'You can open it again any time with Open document.';
+  if (confirm(message)) {
+    actions.removeFromList(d.id).catch((e) => alert(`Couldn't remove it: ${e instanceof Error ? e.message : e}`));
+  }
 }

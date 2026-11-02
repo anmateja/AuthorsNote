@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
-import { EditorContent, useEditor, type Editor } from '@tiptap/react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
 import { Toolbar } from '../components/Toolbar';
 import { EditorContextMenu } from '../components/EditorContextMenu';
-import { ExportMenu } from '../components/ExportMenu';
+import { ExportMenu, exportToDisk } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
 import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
-import { countWordsInNode } from '../lib/wordcount';
+import { countWords, countWordsInNode } from '../lib/wordcount';
 import { CreditTracker, KeepCreditDelete } from '../lib/credit';
 import { actions, getState, goalFor, useAppState, type WritingDoc } from '../lib/store';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
+import { desktop, fileName, isDesktop } from '../lib/desktop';
 
 const SAVE_DELAY_MS = 400;
 
@@ -30,8 +31,40 @@ export function Write() {
       </div>
     );
   }
+  if (doc.status === 'loading') {
+    return <div className="page"><p className="muted">Opening {doc.title}…</p></div>;
+  }
+  if (doc.status === 'missing') return <MissingFile doc={doc} />;
   // Remount the editor whenever the document changes.
   return <DocEditor key={doc.id} doc={doc} />;
+}
+
+/** Desktop: the document's file was moved, renamed or deleted outside the app. */
+function MissingFile({ doc }: { doc: WritingDoc }) {
+  const navigate = useNavigate();
+  const report = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
+  return (
+    <div className="page">
+      <div className="card">
+        <h1 className="page-title">Can't find "{doc.title}"</h1>
+        <p className="muted">
+          The file was moved, renamed or deleted outside NaNo Writer. It was last saved at:
+        </p>
+        <div className="path-box"><Icon name="file" /> <span>{doc.filePath}</span></div>
+        <div className="setting-actions">
+          <button className="btn primary" onClick={() => actions.relocate(doc.id).catch(report)}>Find the file…</button>
+          <button
+            className="btn"
+            onClick={() => {
+              if (confirm(`Remove "${doc.title}" from your document list?`)) actions.removeFromList(doc.id).then(() => navigate('/'), report);
+            }}
+          >
+            Remove from list
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function DocEditor({ doc }: { doc: WritingDoc }) {
@@ -98,11 +131,43 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
     };
   }, [doc.id, flush]);
 
+  // Desktop File menu: Save, Save As and Export act on this document.
+  useEffect(() => {
+    if (!desktop) return;
+    return desktop.onMenu((command) => {
+      if (command === 'save') flush();
+      else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
+      else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
+      else if (command === 'saveAs') saveAs();
+      else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
+    });
+  });
+
+  const saveAs = async () => {
+    flush();
+    try {
+      const path = await actions.saveAs(doc.id);
+      if (path) setNotice(`Saved as ${path}`);
+    } catch (e) {
+      alert(`Couldn't save: ${e instanceof Error ? e.message : e}`);
+    }
+  };
+
   useEffect(() => {
     if (!notice) return;
     const t = window.setTimeout(() => setNotice(null), 6000);
     return () => window.clearTimeout(t);
   }, [notice]);
+
+  // Words in the current selection, or null when nothing is selected.
+  const selectedWords = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      if (!e || e.state.selection.empty) return null;
+      const { from, to } = e.state.selection;
+      return countWords(e.state.doc.textBetween(from, to, '\n', '\n'));
+    },
+  });
 
   const { daily, settings } = useAppState();
   // Show today's total including credit not yet saved.
@@ -119,8 +184,16 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
           onBlur={(e) => actions.renameDoc(doc.id, e.target.value.trim() || 'Untitled document')}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); editor?.commands.focus(); } }}
         />
-        <span className={`save-state ${saved ? '' : 'pending'}`}>{saved ? 'Saved to this browser' : 'Saving…'}</span>
+        <span className={`save-state ${saved ? '' : 'pending'}`}>
+          {!saved ? 'Saving…' : doc.filePath ? (
+            <button className="link-btn" title={`${doc.filePath}
+Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
+              Saved to {fileName(doc.filePath)}
+            </button>
+          ) : 'Saved to this browser'}
+        </span>
         <div className="write-header-actions">
+          {isDesktop && <button className="btn ghost" onClick={saveAs}>Save as…</button>}
           <ImportButton className="btn ghost"><Icon name="upload" /> Import</ImportButton>
           <ExportMenu getDoc={() => { flush(); return getState().docs[doc.id]; }} />
         </div>
@@ -139,7 +212,13 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
       </div>
 
       <footer className="status-bar" aria-live="polite">
-        <span><strong>{fmtNum(live.words)}</strong> words in document</span>
+        <span>
+          {selectedWords != null ? (
+            <><strong>{fmtNum(selectedWords)}</strong> of {fmtNum(live.words)} {live.words === 1 ? 'word' : 'words'} selected</>
+          ) : (
+            <><strong>{fmtNum(live.words)}</strong> {live.words === 1 ? 'word' : 'words'} in document</>
+          )}
+        </span>
         <span>
           <strong>{fmtNum(todayWords)}</strong> written today
           <span className="progress inline" aria-hidden="true">

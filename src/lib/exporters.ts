@@ -9,8 +9,26 @@ import { jsonToHTML } from './extensions';
 import { jsonToPlainText } from './wordcount';
 import type { WritingDoc } from './store';
 
-import type { ExportFormat } from './exportFormats';
+import { EXPORT_FORMATS, type ExportFormat } from './exportFormats';
+import { desktop } from './desktop';
 
+/**
+ * Desktop: shows the Windows save dialog (every format is listed under "Save as
+ * type"), then writes the chosen format there. Returns the saved path, or null if cancelled.
+ */
+export async function exportDocToDisk(doc: WritingDoc, startDir: string | null): Promise<string | null> {
+  const formats = EXPORT_FORMATS.map((f) => ({ ext: f.format, label: f.label }));
+  const path = await desktop!.chooseExportPath(startDir, doc.title, formats);
+  if (!path) return null;
+  const ext = path.split('.').pop()?.toLowerCase();
+  const format = EXPORT_FORMATS.find((f) => f.format === ext)?.format;
+  if (!format) throw new Error(`Can't export as ".${ext}". Choose one of the types in the "Save as type" list.`);
+  const blob = await toBlob(doc, format);
+  await desktop!.writeExport(path, new Uint8Array(await blob.arrayBuffer()));
+  return path;
+}
+
+/** Web: builds the file and hands it to the browser as a download. */
 export async function exportDoc(doc: WritingDoc, format: ExportFormat) {
   const blob = await toBlob(doc, format);
   const name = (doc.title.trim() || 'Untitled').replace(/[\\/:*?"<>|]+/g, '_');

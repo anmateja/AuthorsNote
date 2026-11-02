@@ -1,0 +1,86 @@
+import type { JSONContent } from '@tiptap/core';
+
+/** API exposed by electron/preload.cjs. Undefined when running in a normal browser. */
+export interface DesktopApi {
+  platform: string;
+  defaultDocsDir(): Promise<string>;
+  pickFolder(startDir?: string | null): Promise<string | null>;
+  openDocDialog(startDir?: string | null): Promise<string[]>;
+  readDoc(path: string): Promise<string>;
+  writeDoc(path: string, data: string): Promise<void>;
+  createDoc(dir: string, title: string, data: string): Promise<string>;
+  renameDoc(path: string, title: string): Promise<string>;
+  saveDocAs(startDir: string | null, title: string, data: string): Promise<string | null>;
+  /** Shows the export dialog; the chosen file's extension picks the format. */
+  chooseExportPath(startDir: string | null, title: string, formats: { ext: string; label: string }[]): Promise<string | null>;
+  writeExport(path: string, bytes: Uint8Array): Promise<void>;
+  importDialog(startDir: string | null, extensions: string[]): Promise<{ path: string; name: string; bytes: Uint8Array } | null>;
+  exists(path: string): Promise<boolean>;
+  trashDoc(path: string): Promise<void>;
+  showInFolder(path: string): Promise<void>;
+  takePendingOpens(): Promise<string[]>;
+  /** Shows a Save dialog for a metrics backup and writes it. Returns the path, or null if cancelled. */
+  saveDataFile(startDir: string | null, defaultName: string, text: string): Promise<string | null>;
+  /** Shows an Open dialog for a metrics backup. Returns its path and text, or null if cancelled. */
+  openDataFile(startDir: string | null): Promise<{ path: string; text: string } | null>;
+  onMenu(callback: (command: MenuCommand) => void): () => void;
+  onOpenPath(callback: (path: string) => void): () => void;
+}
+
+export type MenuCommand =
+  | 'new' | 'open' | 'import' | 'save' | 'saveAs' | 'export' | 'settings' | 'home' | 'metrics'
+  | 'deleteSelection' | 'deleteSelectionKeepCredit';
+
+declare global {
+  interface Window {
+    desktop?: DesktopApi;
+  }
+}
+
+export const desktop: DesktopApi | undefined = typeof window !== 'undefined' ? window.desktop : undefined;
+export const isDesktop = !!desktop;
+
+// ---------- .nwd document files ----------
+
+/** What's stored in a .nwd file: plain JSON, so it's easy to inspect or back up. */
+interface DocFile {
+  format: 'nanowriter';
+  version: 1;
+  title: string;
+  content: JSONContent;
+  wordCount: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export function serializeDoc(doc: { title: string; content: JSONContent; wordCount: number; createdAt: number; updatedAt: number }): string {
+  const file: DocFile = {
+    format: 'nanowriter',
+    version: 1,
+    title: doc.title,
+    content: doc.content,
+    wordCount: doc.wordCount,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+  return JSON.stringify(file);
+}
+
+export function parseDoc(text: string): Omit<DocFile, 'format' | 'version'> {
+  const data = JSON.parse(text) as Partial<DocFile>;
+  if (data.format !== 'nanowriter' || !data.content || data.content.type !== 'doc') {
+    throw new Error("This isn't a NaNo Writer document.");
+  }
+  return {
+    title: data.title ?? 'Untitled document',
+    content: data.content,
+    wordCount: data.wordCount ?? 0,
+    createdAt: data.createdAt ?? Date.now(),
+    updatedAt: data.updatedAt ?? Date.now(),
+  };
+}
+
+/** "C:\Users\me\Documents\NaNo Writer\Chapter 1.nwd" → "Chapter 1.nwd" */
+export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+/** "C:\Users\me\Documents\NaNo Writer\Chapter 1.nwd" → "C:\Users\me\Documents\NaNo Writer" */
+export const dirName = (p: string) => p.replace(/[\\/][^\\/]*$/, '');

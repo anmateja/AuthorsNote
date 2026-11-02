@@ -1,22 +1,92 @@
 # NaNo Writer
 
 A NaNoWriMo writing app: a word processor that tracks how many words you write each day.
-Built with Vite, React and TypeScript. Everything is stored in your browser's localStorage, so no server is needed.
+Built with Vite, React and TypeScript. The same code runs in two ways:
+
+- **In a browser:** documents and word counts are stored in the browser's localStorage, so no server is needed.
+- **As a Windows desktop app** (Electron): each document is a `.nwd` file on your computer.
 
 ## Run it
 
+Install the dependencies once:
+
 ```bash
 npm install
-npm run dev
 ```
 
-Then open http://localhost:5173. `npm run build` produces a static site in `dist/`.
+The browser and desktop versions have separate commands.
+
+### Browser version
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the app at http://localhost:5173 while you develop (changes reload instantly) |
+| `npm run build` | Builds a static site in `dist/` that you can host anywhere |
+
+### Desktop version
+
+| Command | What it does |
+|---|---|
+| `npm run desktop:dev` | Runs the desktop app against the Vite dev server (changes reload instantly) |
+| `npm run desktop:start` | Builds, then runs the desktop app as it will ship |
+| `npm run desktop:dist` | Builds the installer: `release/NaNo Writer Setup <version>.exe` |
+
+Don't host the output of `desktop:build` (which `desktop:start` and `desktop:dist` run) as a
+website. It uses relative file paths meant for loading from disk, so on a website every page
+except the home page breaks when refreshed. Use `npm run build` for hosting.
+
+The two versions keep separate data: documents and word counts from the browser don't appear in
+the desktop app, and the other way round. To move things across:
+
+- **Word counts and goals:** *Settings → Your data → Export data* saves them to a `.json` file;
+  *Import data* in the other version merges it in (see [Backing up and moving your data](#backing-up-and-moving-your-data)).
+- **Documents:** export from one version and import into the other. Importing a document counts
+  its words for that day, so if you're also importing the word counts, import the data file
+  afterwards or expect that day to include the document's words.
+
+## Desktop app (Windows)
+
+What's different on the desktop:
+
+- **New documents are saved straight away** as a file in the default folder:
+  `Documents\NaNo Writer`, or the folder chosen in **Settings**. The file is named after the
+  title, and renaming the title renames the file (until you use *Save as*).
+- **Every open, save and export uses the Windows file dialogs**, which start in the last folder
+  you used. Export picks the format from the dialog's *Save as type* list.
+- **The app remembers where every document is.** Home lists each one with its folder, and a
+  file that was moved or deleted outside the app is marked *File not found*, so you can point
+  the app at its new location.
+- **File menu:** New (Ctrl+N), Open (Ctrl+O), Import (Ctrl+Shift+O), Save (Ctrl+S),
+  Save As (Ctrl+Shift+S), Export (Ctrl+E) and Settings (Ctrl+,).
+- **Right-click menu:** spelling suggestions and *Add to dictionary* for a misspelled word,
+  then Cut, Copy, Paste and Select All. With text selected in the document, it also has
+  *Delete* and *Delete, keep word credit*.
+- Double-clicking a `.nwd` file opens it in NaNo Writer (after installing).
+- **Removing documents:** on Home, *Remove from list* takes a document off your list and leaves
+  its file where it is (open it again any time with *Open document*). *Delete* moves the file
+  to the Recycle Bin. Neither changes your daily word counts.
+- Daily word counts, goals and settings are stored in the app's profile folder
+  (`%APPDATA%\nano-writer`), not in the documents. Use *Export data* in Settings to back them up.
+
+## Backing up and moving your data
+
+*Settings → Your data* has **Export data** and **Import data**, in both versions.
+
+- **Export data** saves your daily word counts and monthly goals to
+  `NaNo Writer data <date>.json`. It doesn't include documents or preferences such as the week
+  start day.
+- **Import data** shows a summary (days added, days raised, days kept, total before and after) and
+  asks before changing anything. It merges rather than replaces: **for each day, the larger of the
+  two counts is kept**, and the same for each month's goal. Importing the same file twice, or a
+  backup of data you already have, never double-counts.
+- Because the larger number wins, an import can't *lower* a day's count. If you wrote on the same
+  day in both versions, that day ends up with the larger of the two counts, not their sum.
 
 ## Pages
 
 - **Home** (`/`): today, this week and this month at a glance, a words-per-day chart for the week (Chart/Table toggle), and links to continue your last file, start a new one, import, export and view metrics. Also lists all your documents.
 - **Metrics** (`/metrics`): words per day for the month, with a week view and arrows to page back and forth. Shows total words since a chosen date (defaults to the 1st), the monthly goal (defaults to 50,000), words left, the daily pace you need, best day, streak and average.
-- **Write** (`/write/:id`): the editor. It has undo/redo, text styles and headings, fonts and sizes, bold/italic/underline/strikethrough, text color, highlights, links, alignment, lists, quotes, scene breaks, tables and print. The status bar shows the document's word count and today's words.
+- **Write** (`/write/:id`): the editor. It has undo/redo, text styles and headings, fonts and sizes, bold/italic/underline/strikethrough, text color, highlights, links, alignment, lists, quotes, scene breaks, tables and print. The status bar shows the document's word count and today's words. While text is selected, it shows how many words are selected instead ("4 of 1,340 words selected").
 
 ## How word counting works
 
@@ -48,7 +118,12 @@ The old binary `.doc` format and Apple `.pages` files aren't supported. Save the
 - `src/lib/exporters.ts` / `src/lib/importers.ts`: file conversion
 - `src/lib/extensions.ts`: TipTap editor extensions shared by the editor, import and export
 - `src/components/WordsChart.tsx`: bar chart with a table view
-- `src/pages/`: Home, Metrics, Write
+- `src/pages/`: Home, Metrics, Settings, Write
+- `src/lib/desktop.ts`: the desktop API's types, and the `.nwd` file format
+- `src/lib/metricsData.ts`: the word-count backup file format and the "keep the larger number" merge
+- `src/lib/useDocCommands.ts`: new / open / import, shared by buttons and the desktop menu
+- `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
+- `electron/preload.cjs`: the bridge that exposes the main process's API to the app as `window.desktop`
 
 ## Notes
 

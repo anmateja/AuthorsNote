@@ -1,14 +1,46 @@
+import { useEffect } from 'react';
 import { NavLink, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { Home } from './pages/Home';
 import { Metrics } from './pages/Metrics';
+import { Settings } from './pages/Settings';
 import { Write } from './pages/Write';
 import { Icon } from './components/Icon';
-import { actions, useAppState } from './lib/store';
+import { useAppState } from './lib/store';
+import { desktop } from './lib/desktop';
+import { useDocCommands } from './lib/useDocCommands';
+
+/** Desktop: File/View menu commands that aren't about the open document, plus "Open with". */
+function useDesktopIntegration() {
+  const navigate = useNavigate();
+  const commands = useDocCommands();
+
+  useEffect(() => {
+    if (!desktop) return;
+    const report = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
+    const offMenu = desktop.onMenu((command) => {
+      if (command === 'new') commands.newDoc();
+      else if (command === 'open') commands.openDocs();
+      else if (command === 'import') commands.importViaDialog().catch(report);
+      else if (command === 'settings') navigate('/settings');
+      else if (command === 'home') navigate('/');
+      else if (command === 'metrics') navigate('/metrics');
+      // save / saveAs / export are handled by the editor page.
+    });
+    const offOpen = desktop.onOpenPath((path) => commands.openPaths([path]).catch(report));
+    // Files double-clicked in Explorer before the window was ready.
+    desktop.takePendingOpens().then((paths) => commands.openPaths(paths)).catch(report);
+    return () => {
+      offMenu();
+      offOpen();
+    };
+  }, []);
+}
 
 function Layout() {
   const { settings, docs, storageError } = useAppState();
-  const navigate = useNavigate();
+  const { newDoc } = useDocCommands();
   const lastId = settings.lastEditedId && docs[settings.lastEditedId] ? settings.lastEditedId : null;
+  useDesktopIntegration();
 
   return (
     <div className="app">
@@ -18,7 +50,8 @@ function Layout() {
           <NavLink to="/" end><Icon name="home" /> <span>Home</span></NavLink>
           <NavLink to="/metrics"><Icon name="chart" /> <span>Metrics</span></NavLink>
           {lastId && <NavLink to={`/write/${lastId}`}><Icon name="pen" /> <span>Write</span></NavLink>}
-          <button className="btn primary small" onClick={() => navigate(`/write/${actions.createDoc()}`)}>
+          <NavLink to="/settings"><Icon name="settings" /> <span>Settings</span></NavLink>
+          <button className="btn primary small" onClick={newDoc}>
             <Icon name="plus" /> <span>New</span>
           </button>
         </nav>
@@ -37,6 +70,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="metrics" element={<Metrics />} />
+        <Route path="settings" element={<Settings />} />
         <Route path="write/:id" element={<Write />} />
         <Route path="*" element={<Home />} />
       </Route>
