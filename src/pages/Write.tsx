@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { EditorContent, useEditor, type Editor } from '@tiptap/react';
+import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
 import { Toolbar } from '../components/Toolbar';
 import { EditorContextMenu } from '../components/EditorContextMenu';
@@ -8,7 +8,7 @@ import { ExportMenu, exportToDisk } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
 import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
-import { countWordsInNode } from '../lib/wordcount';
+import { countWords, countWordsInNode } from '../lib/wordcount';
 import { CreditTracker, KeepCreditDelete } from '../lib/credit';
 import { actions, getState, goalFor, useAppState, type WritingDoc } from '../lib/store';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
@@ -159,6 +159,16 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
     return () => window.clearTimeout(t);
   }, [notice]);
 
+  // Words in the current selection, or null when nothing is selected.
+  const selectedWords = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      if (!e || e.state.selection.empty) return null;
+      const { from, to } = e.state.selection;
+      return countWords(e.state.doc.textBetween(from, to, '\n', '\n'));
+    },
+  });
+
   const { daily, settings } = useAppState();
   // Show today's total including credit not yet saved.
   const todayWords = Math.max(0, (daily[todayKey()] ?? 0) + live.pending);
@@ -202,7 +212,13 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
       </div>
 
       <footer className="status-bar" aria-live="polite">
-        <span><strong>{fmtNum(live.words)}</strong> words in document</span>
+        <span>
+          {selectedWords != null ? (
+            <><strong>{fmtNum(selectedWords)}</strong> of {fmtNum(live.words)} {live.words === 1 ? 'word' : 'words'} selected</>
+          ) : (
+            <><strong>{fmtNum(live.words)}</strong> {live.words === 1 ? 'word' : 'words'} in document</>
+          )}
+        </span>
         <span>
           <strong>{fmtNum(todayWords)}</strong> written today
           <span className="progress inline" aria-hidden="true">
