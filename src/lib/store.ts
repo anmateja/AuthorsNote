@@ -367,6 +367,13 @@ export const actions = {
   setLastDir(dir: string) {
     updateSettings({ lastDir: dir });
   },
+
+  /** Replaces daily counts and goals with an already-merged set (see metricsData.planMerge). */
+  applyMetrics(daily: Record<DayKey, number>, goals: Record<MonthKey, number>) {
+    write(DAILY_KEY, daily);
+    setState({ daily });
+    updateSettings({ goals });
+  },
 };
 
 export const goalFor = (s: Settings, month: MonthKey = toMonthKey(new Date())) =>

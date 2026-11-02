@@ -12,6 +12,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const DOC_EXT = 'nwd';
 const DOC_FILTER = { name: 'NaNo Writer document', extensions: [DOC_EXT] };
+const DATA_FILTER = { name: 'NaNo Writer data', extensions: ['json'] };
 
 /** @type {BrowserWindow | null} */
 let win = null;
@@ -318,6 +319,32 @@ function registerIpc() {
     if (typeof file !== 'string') return;
     if (existsSync(file) && (await fs.stat(file)).isDirectory()) await shell.openPath(file);
     else shell.showItemInFolder(file);
+  });
+
+  /** Metrics backup: asks where to save it, then writes the JSON there. Returns the path or null. */
+  handle('saveDataFile', async (startDir, defaultName, text) => {
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Export word counts and goals',
+      defaultPath: path.join(dialogDir(startDir), defaultName),
+      filters: [DATA_FILTER],
+    });
+    if (r.canceled || !r.filePath) return null;
+    await writeAtomic(r.filePath, text);
+    return r.filePath;
+  });
+
+  /** Metrics backup: lets the user pick one and returns its path and text, or null. */
+  handle('openDataFile', async (startDir) => {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Import word counts and goals',
+      defaultPath: dialogDir(startDir),
+      filters: [DATA_FILTER, { name: 'All files', extensions: ['*'] }],
+      properties: ['openFile'],
+    });
+    if (r.canceled || !r.filePaths.length) return null;
+    const file = r.filePaths[0];
+    if ((await fs.stat(file)).size > 20 * 1024 * 1024) throw new Error('That file is too large to be a NaNo Writer data file.');
+    return { path: file, text: await fs.readFile(file, 'utf8') };
   });
 
   handle('takePendingOpens', async () => {

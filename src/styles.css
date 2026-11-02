@@ -189,6 +189,7 @@ main { flex: 1; display: flex; flex-direction: column; }
 .setting > div:first-child { flex: 1; min-width: 260px; }
 .setting-label { font-weight: 600; }
 .setting-help { margin: 4px 0 10px; font-size: 14px; }
+.setting-result { margin: 8px 0 0; font-size: 14px; padding: 8px 12px; border-radius: 8px; background: var(--hover); }
 .setting-warning { margin: 8px 0 0; font-size: 13px; color: var(--danger); }
 .setting-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .setting-select { padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }

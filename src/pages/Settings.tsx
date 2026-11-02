@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { actions, resolveSaveDir, useAppState } from '../lib/store';
 import { desktop, isDesktop } from '../lib/desktop';
 import { Icon } from '../components/Icon';
+import { MetricsTransfer } from '../components/MetricsTransfer';
 
 export function Settings() {
   const { settings } = useAppState();
@@ -57,6 +58,8 @@ export function Settings() {
           </p>
         )}
       </section>
+
+      <MetricsTransfer />
 
       <section className="card settings-section">
         <h2 className="section-title">Charts</h2>

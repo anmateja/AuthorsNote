@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('desktop', {
   trashDoc: call('trashDoc'),
   showInFolder: call('showInFolder'),
   takePendingOpens: call('takePendingOpens'),
+  saveDataFile: call('saveDataFile'),
+  openDataFile: call('openDataFile'),
   onMenu: listen('menu'),
   onOpenPath: listen('open-path'),
 });

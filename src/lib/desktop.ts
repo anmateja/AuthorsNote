@@ -19,6 +19,10 @@ export interface DesktopApi {
   trashDoc(path: string): Promise<void>;
   showInFolder(path: string): Promise<void>;
   takePendingOpens(): Promise<string[]>;
+  /** Shows a Save dialog for a metrics backup and writes it. Returns the path, or null if cancelled. */
+  saveDataFile(startDir: string | null, defaultName: string, text: string): Promise<string | null>;
+  /** Shows an Open dialog for a metrics backup. Returns its path and text, or null if cancelled. */
+  openDataFile(startDir: string | null): Promise<{ path: string; text: string } | null>;
   onMenu(callback: (command: MenuCommand) => void): () => void;
   onOpenPath(callback: (path: string) => void): () => void;
 }

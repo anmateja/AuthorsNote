@@ -36,8 +36,13 @@ website. It uses relative file paths meant for loading from disk, so on a websit
 except the home page breaks when refreshed. Use `npm run build` for hosting.
 
 The two versions keep separate data: documents and word counts from the browser don't appear in
-the desktop app, and the other way round. To move a document across, export it from one and import
-it into the other. Importing counts its words for that day.
+the desktop app, and the other way round. To move things across:
+
+- **Word counts and goals:** *Settings → Your data → Export data* saves them to a `.json` file;
+  *Import data* in the other version merges it in (see [Backing up and moving your data](#backing-up-and-moving-your-data)).
+- **Documents:** export from one version and import into the other. Importing a document counts
+  its words for that day, so if you're also importing the word counts, import the data file
+  afterwards or expect that day to include the document's words.
 
 ## Desktop app (Windows)
 
@@ -58,8 +63,22 @@ What's different on the desktop:
   *Delete* and *Delete, keep word credit*.
 - Double-clicking a `.nwd` file opens it in NaNo Writer (after installing).
 - Deleting a document moves its file to the Recycle Bin.
-- Daily word counts, goals and settings are stored in the app's own profile folder, not in
-  the documents.
+- Daily word counts, goals and settings are stored in the app's profile folder
+  (`%APPDATA%\nano-writer`), not in the documents. Use *Export data* in Settings to back them up.
+
+## Backing up and moving your data
+
+*Settings → Your data* has **Export data** and **Import data**, in both versions.
+
+- **Export data** saves your daily word counts and monthly goals to
+  `NaNo Writer data <date>.json`. It doesn't include documents or preferences such as the week
+  start day.
+- **Import data** shows a summary (days added, days raised, days kept, total before and after) and
+  asks before changing anything. It merges rather than replaces: **for each day, the larger of the
+  two counts is kept**, and the same for each month's goal. Importing the same file twice, or a
+  backup of data you already have, never double-counts.
+- Because the larger number wins, an import can't *lower* a day's count. If you wrote on the same
+  day in both versions, that day ends up with the larger of the two counts, not their sum.
 
 ## Pages
 
@@ -99,6 +118,7 @@ The old binary `.doc` format and Apple `.pages` files aren't supported. Save the
 - `src/components/WordsChart.tsx`: bar chart with a table view
 - `src/pages/`: Home, Metrics, Settings, Write
 - `src/lib/desktop.ts`: the desktop API's types, and the `.nwd` file format
+- `src/lib/metricsData.ts`: the word-count backup file format and the "keep the larger number" merge
 - `src/lib/useDocCommands.ts`: new / open / import, shared by buttons and the desktop menu
 - `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
 - `electron/preload.cjs`: the bridge that exposes the main process's API to the app as `window.desktop`
