@@ -5,7 +5,9 @@
  * --accent is the brand purple: buttons, the NaNo Writer name, highlights.
  * --accent-text is the same purple adjusted so small text stays readable on
  * each background (links, the active toolbar button, icons).
- * --series-1 is the chart colour, kept separate from the brand on purpose.
+ * --series-1 is the chart and progress-bar colour: the same purple, in both
+ * themes (it has at least 3:1 contrast on every background it's drawn on).
+ * It's a separate token so charts could get their own colour later.
  */
 :root {
   color-scheme: light;
@@ -21,7 +23,7 @@
   --accent: #a949d6;
   --accent-text: #9b3ec9;
   --accent-ink: #ffffff;
-  --series-1: #2a78d6;
+  --series-1: #a949d6;
   --danger: #c4372f;
   --paper: #ffffff;
   --paper-text: #1a1a1a;
@@ -45,7 +47,6 @@
   --text-2: #c3c2b7;
   --text-muted: #9a998f;
   --accent-text: #c48ae6;
-  --series-1: #3987e5;
   --danger: #e66767;
   --paper: #1e1e1d;
   --paper-text: #ecebe6;
@@ -65,8 +66,7 @@
     --text-2: #c3c2b7;
     --text-muted: #9a998f;
     --accent-text: #c48ae6;
-    --series-1: #3987e5;
-    --danger: #e66767;
+      --danger: #e66767;
     --paper: #1e1e1d;
     --paper-text: #ecebe6;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);

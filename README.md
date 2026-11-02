@@ -98,7 +98,7 @@ What's different on the desktop:
 - **Write** (`/write/:id`): the editor. It has undo/redo, text styles and headings, fonts and sizes, bold/italic/underline/strikethrough, text color, highlights, links, alignment, lists, quotes, scene breaks, tables and print. The status bar shows the document's word count and today's words. While text is selected, it shows how many words are selected instead ("4 of 1,340 words selected").
 - **Settings** (`/settings`): Light or Dark theme (until you choose, it follows the system setting), the default save folder (desktop), updates (desktop), data export/import and the week start day.
 
-The brand colour is purple `#a949d6`, defined as `--accent` in `src/styles.css`; small purple text uses the readability-adjusted `--accent-text`. Charts stay blue (`--series-1`).
+The brand colour is purple `#a949d6`, defined as `--accent` in `src/styles.css`; small purple text uses the readability-adjusted `--accent-text`. Charts and progress bars use the same purple (`--series-1`).
 
 ## How word counting works
 
