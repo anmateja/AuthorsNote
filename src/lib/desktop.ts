@@ -24,7 +24,8 @@ export interface DesktopApi {
 }
 
 export type MenuCommand =
-  | 'new' | 'open' | 'import' | 'save' | 'saveAs' | 'export' | 'settings' | 'home' | 'metrics';
+  | 'new' | 'open' | 'import' | 'save' | 'saveAs' | 'export' | 'settings' | 'home' | 'metrics'
+  | 'deleteSelection' | 'deleteSelectionKeepCredit';
 
 declare global {
   interface Window {

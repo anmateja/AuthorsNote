@@ -75,19 +75,47 @@ function createWindow() {
     }
   });
 
-  // Spell-check suggestions on right-click (the app shows its own menu over selected text).
+  // Electron has no right-click menu of its own, so build one: spelling
+  // suggestions for a misspelled word, the usual edit commands, and, for text
+  // selected in the document, the app's two Delete commands.
   win.webContents.on('context-menu', (_e, params) => {
-    if (!params.misspelledWord) return;
-    const items = params.dictionarySuggestions.slice(0, 6).map((s) => ({
-      label: s,
-      click: () => win?.webContents.replaceMisspelling(s),
-    }));
-    if (!items.length) items.push({ label: 'No suggestions', enabled: false });
-    items.push({ type: 'separator' }, {
-      label: 'Add to dictionary',
-      click: () => win?.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
-    });
-    Menu.buildFromTemplate(items).popup();
+    /** @type {Electron.MenuItemConstructorOptions[]} */
+    const items = [];
+    if (params.misspelledWord) {
+      const suggestions = params.dictionarySuggestions.slice(0, 6);
+      for (const s of suggestions) items.push({ label: s, click: () => win?.webContents.replaceMisspelling(s) });
+      if (!suggestions.length) items.push({ label: 'No suggestions', enabled: false });
+      items.push(
+        { label: 'Add to dictionary', click: () => win?.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord) },
+        { type: 'separator' },
+      );
+    }
+    const can = params.editFlags;
+    if (params.isEditable) {
+      items.push(
+        { role: 'cut', enabled: can.canCut },
+        { role: 'copy', enabled: can.canCopy },
+        { role: 'paste', enabled: can.canPaste },
+      );
+      // The document editor is a contenteditable ("none"); text boxes like the title are "input-text".
+      const words = countWords(params.selectionText);
+      if (params.formControlType === 'none' && words > 0) {
+        items.push(
+          { type: 'separator' },
+          { label: `Delete ${words} word${words === 1 ? '' : 's'}`, click: send('deleteSelection') },
+          {
+            label: 'Delete, keep word credit',
+            accelerator: 'CmdOrCtrl+Shift+Backspace',
+            registerAccelerator: false, // the editor handles the shortcut itself
+            click: send('deleteSelectionKeepCredit'),
+          },
+        );
+      }
+      items.push({ type: 'separator' }, { role: 'selectAll', enabled: can.canSelectAll });
+    } else if (params.selectionText.trim()) {
+      items.push({ role: 'copy' });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win ?? undefined });
   });
 
   Menu.setApplicationMenu(buildMenu());
@@ -95,6 +123,9 @@ function createWindow() {
 }
 
 const send = (channel) => () => win?.webContents.send('menu', channel);
+
+/** Same rule as the app's word counter (src/lib/wordcount.ts), for menu labels. */
+const countWords = (text) => text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
 
 function buildMenu() {
   return Menu.buildFromTemplate([

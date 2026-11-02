@@ -136,6 +136,8 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
     if (!desktop) return;
     return desktop.onMenu((command) => {
       if (command === 'save') flush();
+      else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
+      else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
       else if (command === 'saveAs') saveAs();
       else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
     });

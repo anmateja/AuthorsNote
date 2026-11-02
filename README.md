@@ -53,6 +53,9 @@ What's different on the desktop:
   the app at its new location.
 - **File menu:** New (Ctrl+N), Open (Ctrl+O), Import (Ctrl+Shift+O), Save (Ctrl+S),
   Save As (Ctrl+Shift+S), Export (Ctrl+E) and Settings (Ctrl+,).
+- **Right-click menu:** spelling suggestions and *Add to dictionary* for a misspelled word,
+  then Cut, Copy, Paste and Select All. With text selected in the document, it also has
+  *Delete* and *Delete, keep word credit*.
 - Double-clicking a `.nwd` file opens it in NaNo Writer (after installing).
 - Deleting a document moves its file to the Recycle Bin.
 - Daily word counts, goals and settings are stored in the app's own profile folder, not in
