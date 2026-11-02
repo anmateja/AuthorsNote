@@ -62,7 +62,9 @@ What's different on the desktop:
   then Cut, Copy, Paste and Select All. With text selected in the document, it also has
   *Delete* and *Delete, keep word credit*.
 - Double-clicking a `.nwd` file opens it in NaNo Writer (after installing).
-- Deleting a document moves its file to the Recycle Bin.
+- **Removing documents:** on Home, *Remove from list* takes a document off your list and leaves
+  its file where it is (open it again any time with *Open document*). *Delete* moves the file
+  to the Recycle Bin. Neither changes your daily word counts.
 - Daily word counts, goals and settings are stored in the app's profile folder
   (`%APPDATA%\nano-writer`), not in the documents. Use *Export data* in Settings to back them up.
 

@@ -47,7 +47,7 @@ export function ExportMenu({ getDoc, label = 'Export', className = 'btn', align 
 
   if (isDesktop) {
     return (
-      <button className={className} onClick={() => exportToDisk(getDoc, setBusy)} disabled={busy}>
+      <button className={className} onClick={() => exportToDisk(getDoc, setBusy)} disabled={busy} title="Export" aria-label={label ? undefined : "Export"}>
         <Icon name="download" /> {busy ? 'Exporting…' : label ? `${label}…` : ''}
       </button>
     );
@@ -55,7 +55,7 @@ export function ExportMenu({ getDoc, label = 'Export', className = 'btn', align 
 
   return (
     <div className="menu" ref={ref}>
-      <button className={className} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} disabled={busy}>
+      <button className={className} onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open} disabled={busy} title="Export" aria-label={label ? undefined : "Export"}>
         <Icon name="download" /> {busy ? 'Exporting…' : label}
       </button>
       {open && (

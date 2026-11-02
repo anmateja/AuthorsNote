@@ -56,7 +56,7 @@ function MissingFile({ doc }: { doc: WritingDoc }) {
           <button
             className="btn"
             onClick={() => {
-              if (confirm(`Remove "${doc.title}" from your document list?`)) actions.deleteDoc(doc.id).then(() => navigate('/'), report);
+              if (confirm(`Remove "${doc.title}" from your document list?`)) actions.removeFromList(doc.id).then(() => navigate('/'), report);
             }}
           >
             Remove from list

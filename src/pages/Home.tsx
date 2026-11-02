@@ -133,14 +133,26 @@ export function Home() {
                     </button>
                   )}
                   {d.status === 'ready' && <ExportMenu getDoc={() => getState().docs[d.id]} label="" className="icon-btn" />}
-                  <button
-                    className="icon-btn"
-                    title={d.filePath ? 'Delete (move to Recycle Bin)' : 'Delete document'}
-                    aria-label={`Delete ${d.title}`}
-                    onClick={() => confirmDelete(d)}
-                  >
-                    <Icon name="trash" />
-                  </button>
+                  {d.filePath && (
+                    <button
+                      className="icon-btn"
+                      title="Remove from list (keep the file)"
+                      aria-label={`Remove ${d.title} from list`}
+                      onClick={() => confirmRemove(d)}
+                    >
+                      <Icon name="listRemove" />
+                    </button>
+                  )}
+                  {d.status !== 'missing' && (
+                    <button
+                      className="icon-btn"
+                      title={d.filePath ? 'Delete (move the file to the Recycle Bin)' : 'Delete document'}
+                      aria-label={`Delete ${d.title}`}
+                      onClick={() => confirmDelete(d)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  )}
                 </span>
               </li>
             ))}
@@ -153,11 +165,21 @@ export function Home() {
 
 function confirmDelete(d: WritingDoc) {
   const message = d.filePath
-    ? d.status === 'missing'
-      ? `Remove "${d.title}" from your document list? Its file can't be found.`
-      : `Delete "${d.title}"? Its file will be moved to the Recycle Bin. Your daily word counts are kept.`
+    ? `Delete "${d.title}"? Its file will be moved to the Recycle Bin. Your daily word counts are kept.\n\n` +
+      'To keep the file and only take it off this list, use Remove from list instead.'
     : `Delete "${d.title}"? This can't be undone. Your daily word counts are kept.`;
   if (confirm(message)) {
     actions.deleteDoc(d.id).catch((e) => alert(`Couldn't delete: ${e instanceof Error ? e.message : e}`));
+  }
+}
+
+/** Desktop: takes a document off the list, leaving its file alone. */
+function confirmRemove(d: WritingDoc) {
+  const message = d.status === 'missing'
+    ? `Remove "${d.title}" from your document list? Its file can't be found.`
+    : `Remove "${d.title}" from your document list?\n\nThe file stays at:\n${d.filePath}\n\n` +
+      'You can open it again any time with Open document.';
+  if (confirm(message)) {
+    actions.removeFromList(d.id).catch((e) => alert(`Couldn't remove it: ${e instanceof Error ? e.message : e}`));
   }
 }

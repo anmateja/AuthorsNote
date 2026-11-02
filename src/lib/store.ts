@@ -229,6 +229,15 @@ async function initDesktop() {
 
 if (desktop) void initDesktop();
 
+/** Drops a document from the list (and storage). Its words stay credited to the days they were written. */
+function forgetDoc(id: string) {
+  const docs = { ...state.docs };
+  delete docs[id];
+  write(DOC_PREFIX + id, null);
+  setState({ docs });
+  if (state.settings.lastEditedId === id) updateSettings({ lastEditedId: null });
+}
+
 // ---------- actions ----------
 
 export const actions = {
@@ -293,11 +302,14 @@ export const actions = {
       const filePath = doc.filePath;
       await enqueueFileTask(id, () => desktop!.trashDoc(filePath));
     }
-    const docs = { ...state.docs };
-    delete docs[id];
-    write(DOC_PREFIX + id, null);
-    setState({ docs });
-    if (state.settings.lastEditedId === id) updateSettings({ lastEditedId: null });
+    forgetDoc(id);
+  },
+
+  /** Desktop: takes a document off the list but leaves its file where it is. */
+  async removeFromList(id: string) {
+    // Let any save still queued for it finish first, so the file has the latest text.
+    await enqueueFileTask(id, async () => {});
+    forgetDoc(id);
   },
 
   /** Desktop: opens .nwd files, adding them to the list. Returns the opened documents' ids. */
