@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setupUpdates } from './updates.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
@@ -39,6 +40,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     registerIpc();
     createWindow();
+    setupUpdates({ getWindow: () => win, beforeInstall: () => { closeApproved = true; } });
   });
   app.on('window-all-closed', () => app.quit());
 }
@@ -120,7 +122,29 @@ function createWindow() {
   });
 
   Menu.setApplicationMenu(buildMenu());
+  // Before the window closes (Exit, the X button, or installing an update),
+  // ask the page to finish saving and wait for the files to be written.
+  // Otherwise the app could quit while the last autosave is still on its way
+  // to disk. If the page doesn't answer within 5 seconds, close anyway.
+  closeApproved = false;
+  win.on('close', (e) => {
+    if (closeApproved) return;
+    e.preventDefault();
+    if (closeTimer) return; // already waiting for the page
+    win?.webContents.send('prepare-close');
+    closeTimer = setTimeout(approveClose, 5000);
+  });
   win.on('closed', () => { win = null; });
+}
+
+let closeApproved = false;
+/** @type {NodeJS.Timeout | undefined} */
+let closeTimer;
+function approveClose() {
+  clearTimeout(closeTimer);
+  closeTimer = undefined;
+  closeApproved = true;
+  win?.close();
 }
 
 const send = (channel) => () => win?.webContents.send('menu', channel);
@@ -346,6 +370,9 @@ function registerIpc() {
     if ((await fs.stat(file)).size > 20 * 1024 * 1024) throw new Error('That file is too large to be a NaNo Writer data file.');
     return { path: file, text: await fs.readFile(file, 'utf8') };
   });
+
+  /** The page has saved everything; the window may close now. */
+  handle('readyToClose', async () => approveClose());
 
   handle('takePendingOpens', async () => {
     const paths = pendingOpens;

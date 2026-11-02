@@ -10,7 +10,7 @@ import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
 import { countWords, countWordsInNode } from '../lib/wordcount';
 import { CreditTracker, KeepCreditDelete } from '../lib/credit';
-import { actions, getState, goalFor, useAppState, type WritingDoc } from '../lib/store';
+import { actions, getState, goalFor, registerFlusher, useAppState, type WritingDoc } from '../lib/store';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
 import { desktop, fileName, isDesktop } from '../lib/desktop';
 
@@ -120,6 +120,9 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
       timer.current = window.setTimeout(flush, SAVE_DELAY_MS);
     },
   });
+
+  // Lets the desktop app save this editor before the window closes.
+  useEffect(() => registerFlusher(() => { if (timer.current !== undefined) flush(); }), [flush]);
 
   useEffect(() => {
     actions.markOpened(doc.id);

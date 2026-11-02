@@ -29,6 +29,12 @@ contextBridge.exposeInMainWorld('desktop', {
   takePendingOpens: call('takePendingOpens'),
   saveDataFile: call('saveDataFile'),
   openDataFile: call('openDataFile'),
+  readyToClose: call('readyToClose'),
+  getUpdateStatus: call('updates:status'),
+  checkForUpdates: call('updates:check'),
+  installUpdate: call('updates:install'),
+  onPrepareClose: listen('prepare-close'),
+  onUpdateStatus: listen('updates:status'),
   onMenu: listen('menu'),
   onOpenPath: listen('open-path'),
 });

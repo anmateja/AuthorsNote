@@ -23,9 +23,27 @@ export interface DesktopApi {
   saveDataFile(startDir: string | null, defaultName: string, text: string): Promise<string | null>;
   /** Shows an Open dialog for a metrics backup. Returns its path and text, or null if cancelled. */
   openDataFile(startDir: string | null): Promise<{ path: string; text: string } | null>;
+  /** Tells the main process everything is saved and the window can close. */
+  readyToClose(): Promise<void>;
+  getUpdateStatus(): Promise<UpdateStatus>;
+  checkForUpdates(): Promise<UpdateStatus>;
+  /** Quits and runs the downloaded installer (only when status is 'ready'). */
+  installUpdate(): Promise<void>;
+  /** The window is about to close: save everything, then call readyToClose(). */
+  onPrepareClose(callback: () => void): () => void;
+  onUpdateStatus(callback: (status: UpdateStatus) => void): () => void;
   onMenu(callback: (command: MenuCommand) => void): () => void;
   onOpenPath(callback: (path: string) => void): () => void;
 }
+
+/** Mirrors `status` in electron/updates.mjs. */
+export type UpdateStatus = { currentVersion: string } & (
+  | { state: 'unsupported' | 'idle' | 'checking' }
+  | { state: 'up-to-date'; checkedAt: number }
+  | { state: 'downloading'; version: string; percent: number }
+  | { state: 'ready'; version: string }
+  | { state: 'error'; message: string }
+);
 
 export type MenuCommand =
   | 'new' | 'open' | 'import' | 'save' | 'saveAs' | 'export' | 'settings' | 'home' | 'metrics'
