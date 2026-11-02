@@ -1,27 +1,45 @@
 # NaNo Writer
 
 A NaNoWriMo writing app: a word processor that tracks how many words you write each day.
-Built with Vite, React and TypeScript. Everything is stored in your browser's localStorage, so no server is needed.
+Built with Vite, React and TypeScript. The same code runs in two ways:
+
+- **In a browser:** documents and word counts are stored in the browser's localStorage, so no server is needed.
+- **As a Windows desktop app** (Electron): each document is a `.nwd` file on your computer.
 
 ## Run it
 
+Install the dependencies once:
+
 ```bash
 npm install
-npm run dev
 ```
 
-Then open http://localhost:5173. `npm run build` produces a static site in `dist/`.
+The browser and desktop versions have separate commands.
 
-## Desktop app (Windows)
+### Browser version
 
-The same app also runs as a Windows desktop app built with Electron. There, each document is a
-`.nwd` file on your computer instead of an entry in browser storage.
+| Command | What it does |
+|---|---|
+| `npm run dev` | Runs the app at http://localhost:5173 while you develop (changes reload instantly) |
+| `npm run build` | Builds a static site in `dist/` that you can host anywhere |
+
+### Desktop version
 
 | Command | What it does |
 |---|---|
 | `npm run desktop:dev` | Runs the desktop app against the Vite dev server (changes reload instantly) |
 | `npm run desktop:start` | Builds, then runs the desktop app as it will ship |
 | `npm run desktop:dist` | Builds the installer: `release/NaNo Writer Setup <version>.exe` |
+
+Don't host the output of `desktop:build` (which `desktop:start` and `desktop:dist` run) as a
+website. It uses relative file paths meant for loading from disk, so on a website every page
+except the home page breaks when refreshed. Use `npm run build` for hosting.
+
+The two versions keep separate data: documents and word counts from the browser don't appear in
+the desktop app, and the other way round. To move a document across, export it from one and import
+it into the other. Importing counts its words for that day.
+
+## Desktop app (Windows)
 
 What's different on the desktop:
 
