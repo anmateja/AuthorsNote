@@ -204,7 +204,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         </div>
       </div>
 
-      {editor && <Toolbar editor={editor} />}
+      {editor && <Toolbar editor={editor} onNotice={setNotice} />}
 
       {notice && <div className="notice" role="status">{notice}</div>}
 
