@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { WordsChart } from '../components/WordsChart';
-import { actions, goalFor, useAppState } from '../lib/store';
+import { actions, goalFor, projectDaily, projectGoalFor, useAppState } from '../lib/store';
 import { buildDays, sumRange } from '../lib/series';
 import {
   addDays, daysInMonth, fmtLong, fmtMonth, fmtNum, fmtShort, fmtWeekday, fromDayKey, startOfMonth,
@@ -8,7 +9,15 @@ import {
 } from '../lib/dates';
 
 export function Metrics() {
-  const { daily, settings } = useAppState();
+  const { daily: allDaily, settings, projects, docLog } = useAppState();
+  // The filter lives in the URL (?project=id) so a project page can link straight to it.
+  const [params, setParams] = useSearchParams();
+  const project = projects[params.get('project') ?? ''];
+  const daily = useMemo(
+    () => (project ? projectDaily(docLog, project.id) : allDaily),
+    [project, docLog, allDaily],
+  );
+  const goalIn = (m: string) => (project ? projectGoalFor(project, m) : goalFor(settings, m));
   const now = new Date();
   const today = todayKey();
   const [view, setView] = useState<'month' | 'week'>('month');
@@ -21,7 +30,7 @@ export function Metrics() {
   const chartData = view === 'month'
     ? buildDays(daily, monthStart, daysInMonth(monthStart), (d) => String(d.getDate()))
     : buildDays(daily, weekStart, 7, fmtWeekday);
-  const chartGoal = goalFor(settings, toMonthKey(view === 'month' ? monthStart : weekStart));
+  const chartGoal = goalIn(toMonthKey(view === 'month' ? monthStart : weekStart));
   const chartTarget = Math.ceil(chartGoal / daysInMonth(view === 'month' ? monthStart : weekStart));
   const rangeLabel = view === 'month'
     ? fmtMonth(monthStart)
@@ -29,7 +38,7 @@ export function Metrics() {
 
   // Goal figures are always about the current month.
   const month = toMonthKey(now);
-  const goal = goalFor(settings, month);
+  const goal = goalIn(month);
   const since = settings.countSince ?? toDayKey(startOfMonth(now));
   const total = sumRange(daily, since, today);
   const left = Math.max(0, goal - total);
@@ -46,7 +55,29 @@ export function Metrics() {
 
   return (
     <div className="page">
-      <h1 className="page-title">Metrics</h1>
+      <div className="section-head">
+        <h1 className="page-title">Metrics</h1>
+        {Object.keys(projects).length > 0 && (
+          <label className="metrics-filter">
+            <span className="setting-label">Show</span>
+            <select
+              className="setting-select"
+              value={project?.id ?? ''}
+              onChange={(e) => setParams(e.target.value ? { project: e.target.value } : {})}
+            >
+              <option value="">All writing</option>
+              {Object.values(projects).sort((a, b) => a.name.localeCompare(b.name)).map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {project && (
+        <p className="muted setting-help">
+          Counts the words written in this project's documents since NaNo Writer started tracking projects.
+        </p>
+      )}
 
       <section className="card">
         <div className="chart-controls">
@@ -100,7 +131,11 @@ export function Metrics() {
           <div className="inline-field">
             <input
               id="goal" type="number" min={0} step={1000} value={goal}
-              onChange={(e) => actions.setGoal(month, Number(e.target.value) || 0)}
+              onChange={(e) => {
+                const value = Number(e.target.value) || 0;
+                if (project) actions.setProjectGoal(project.id, month, value);
+                else actions.setGoal(month, value);
+              }}
             />
             <span className="muted">words</span>
           </div>

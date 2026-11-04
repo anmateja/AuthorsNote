@@ -10,8 +10,12 @@ const fail = (what: string) => (e: unknown) => alert(`${what}: ${e instanceof Er
 export function useDocCommands() {
   const navigate = useNavigate();
 
-  const newDoc = () =>
-    actions.createDoc().then((id) => navigate(`/write/${id}`), fail("Couldn't create the document"));
+  const newDoc = () => newDocIn(null);
+
+  /** Creates a document, in a project if one is given, and opens it. */
+  const newDocIn = (projectId: string | null) =>
+    actions.createDoc(undefined, undefined, undefined, projectId)
+      .then((id) => navigate(`/write/${id}`), fail("Couldn't create the document"));
 
   /** Desktop: pick .nwd files with the Windows Open dialog. */
   const openDocs = async () => {
@@ -29,21 +33,21 @@ export function useDocCommands() {
   };
 
   /** Imports a file as a new document and credits its words to today. */
-  const importFromFile = async (file: File) => {
+  const importFromFile = async (file: File, projectId: string | null = null) => {
     const { title, content, wordCount } = await importFile(file);
-    const id = await actions.importDoc(title, content, wordCount);
+    const id = await actions.importDoc(title, content, wordCount, projectId);
     navigate(`/write/${id}`, { state: { notice: `Imported "${file.name}": ${fmtNum(wordCount)} words added to today.` } });
   };
 
   /** Desktop: pick a file to import with the Windows Open dialog. Returns false if cancelled. */
-  const importViaDialog = async () => {
+  const importViaDialog = async (projectId: string | null = null) => {
     const extensions = IMPORT_ACCEPT.split(',').map((e) => e.replace('.', ''));
     const picked = await desktop!.importDialog(getState().settings.lastDir, extensions);
     if (!picked) return false;
     actions.setLastDir(dirName(picked.path));
-    await importFromFile(new File([picked.bytes as BlobPart], picked.name));
+    await importFromFile(new File([picked.bytes as BlobPart], picked.name), projectId);
     return true;
   };
 
-  return { newDoc, openDocs, openPaths, importFromFile, importViaDialog };
+  return { newDoc, newDocIn, openDocs, openPaths, importFromFile, importViaDialog };
 }
