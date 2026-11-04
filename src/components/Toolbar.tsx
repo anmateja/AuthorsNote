@@ -1,6 +1,7 @@
 import { useEditorState, type Editor } from '@tiptap/react';
 import type { ReactNode } from 'react';
 import { Icon } from './Icon';
+import { applyFanficFormat, describeFanfic } from '../lib/fanficFormat';
 
 const FONTS = [
   { label: 'Default', value: '' },
@@ -37,7 +38,7 @@ function Btn({ onClick, active, disabled, title, children }: {
 
 const Sep = () => <span className="tb-sep" aria-hidden="true" />;
 
-export function Toolbar({ editor }: { editor: Editor }) {
+export function Toolbar({ editor, onNotice }: { editor: Editor; onNotice: (message: string) => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => {
@@ -137,6 +138,15 @@ export function Toolbar({ editor }: { editor: Editor }) {
       </div>
       <Btn title="Link" active={s.link} onClick={setLink}><Icon name="link" /></Btn>
       <Btn title="Clear formatting" onClick={() => chain().unsetAllMarks().clearNodes().run()}><Icon name="clear" /></Btn>
+      <Btn
+        title="Fanfiction format: no indents, one blank line between paragraphs"
+        onClick={() => {
+          onNotice(describeFanfic(applyFanficFormat(editor)));
+          editor.commands.focus();
+        }}
+      >
+        <Icon name="fanfic" /> <span className="tb-label">Fanfic format</span>
+      </Btn>
       <Sep />
       <Btn title="Align left" active={s.left} onClick={() => chain().setTextAlign('left').run()}><Icon name="alignLeft" /></Btn>
       <Btn title="Align center" active={s.center} onClick={() => chain().setTextAlign('center').run()}><Icon name="alignCenter" /></Btn>

@@ -309,6 +309,7 @@ main { flex: 1; display: flex; flex-direction: column; }
 .tb-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
 .tb-btn.active { background: var(--hover); color: var(--accent-text); }
 .tb-btn:disabled { opacity: .35; cursor: default; }
+.tb-label { margin-left: 4px; font-size: 13px; }
 .tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 6px; }
 .tb-select { height: 32px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; max-width: 160px; }
 .tb-select:hover { border-color: var(--border); }

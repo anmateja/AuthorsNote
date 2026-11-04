@@ -66,6 +66,18 @@ describe('Write page', () => {
     expect(getState().docs[id].title).toBe('New title');
   });
 
+  it('the Fanfic format button reformats and says what it did', async () => {
+    const { id, editor } = await openDoc();
+    await act2(() => { editor.commands.setContent('<p>&nbsp;&nbsp;One</p><p>Two three</p>', { emitUpdate: true }); });
+    await act2(() => screen.getByRole('button', { name: /^Fanfiction format/ }).click());
+    expect(editor.getHTML()).toBe('<p>One</p><p></p><p>Two three</p>');
+    expect(screen.getByRole('status')).toHaveTextContent('Fanfiction format: removed 1 indent, added 1 blank line.');
+    expect(status()).toContain('3 words in document');
+    await waitFor(() => expect(JSON.stringify(getState().docs[id].content)).not.toContain('\u00a0'));
+    await act2(() => screen.getByRole('button', { name: /^Fanfiction format/ }).click());
+    expect(screen.getByRole('status')).toHaveTextContent('already in fanfiction format');
+  });
+
   it('links back to its project', async () => {
     const p = await actions.createProject('Novel', '');
     const id = await actions.createDoc('Chapter', undefined, undefined, p);
