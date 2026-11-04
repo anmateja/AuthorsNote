@@ -203,6 +203,22 @@ function buildMenu() {
 
 // ---------- file helpers ----------
 
+/**
+ * On Windows, antivirus or the search indexer can hold a just-written file open
+ * for a moment, and renaming it then fails. Those locks clear quickly, so retry
+ * briefly before giving up.
+ */
+async function renameWithRetry(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fs.rename(from, to);
+    } catch (e) {
+      if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+      await new Promise((r) => setTimeout(r, 50 * 2 ** attempt)); // 50 ms up to 1.6 s
+    }
+  }
+}
+
 /** Paths the user picked in the export dialog and that haven't been written yet. */
 const approvedExports = new Set();
 
@@ -214,7 +230,7 @@ function writeAtomic(file, data) {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
     await fs.writeFile(tmp, data);
-    await fs.rename(tmp, file);
+    await renameWithRetry(tmp, file);
   });
   queues.set(file, next);
   next.finally(() => { if (queues.get(file) === next) queues.delete(file); });
@@ -312,7 +328,7 @@ function registerIpc() {
     const target = await uniquePath(path.dirname(file), cleanName(title), DOC_EXT, file);
     if (target === file) return file;
     await (queues.get(file) ?? Promise.resolve());
-    await fs.rename(file, target);
+    await renameWithRetry(file, target);
     return target;
   });
 
@@ -344,7 +360,7 @@ function registerIpc() {
   handle('renameProject', async (dir, name) => {
     assertProjectDir(dir);
     const target = await uniqueDir(path.dirname(dir), cleanName(name), dir);
-    if (target !== dir) await fs.rename(dir, target);
+    if (target !== dir) await renameWithRetry(dir, target);
     return target;
   });
 
@@ -356,7 +372,7 @@ function registerIpc() {
     const target = await uniquePath(destDir, path.basename(file, path.extname(file)), DOC_EXT);
     await (queues.get(file) ?? Promise.resolve());
     try {
-      await fs.rename(file, target);
+      await renameWithRetry(file, target);
     } catch (e) {
       if (e.code !== 'EXDEV') throw e; // different drive: rename can't work, so copy then delete
       await fs.copyFile(file, target);
