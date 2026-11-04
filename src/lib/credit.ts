@@ -22,13 +22,17 @@ export const KeepCreditDelete = Extension.create({
     return {
       deleteSelectionKeepCredit:
         () =>
-        ({ state, dispatch, view }) => {
+        ({ state, tr, dispatch, view }) => {
           if (state.selection.empty) return false;
           if (dispatch) {
             // Give the deletion its own undo step, so undo/redo of it can be
-            // told apart from ordinary edits made just before or after.
-            const tr = closeHistory(state.tr.deleteSelection()).setMeta(KEEP_CREDIT_META, true).scrollIntoView();
-            dispatch(tr);
+            // told apart from ordinary edits made just before or after. TipTap
+            // only applies a command's transaction after the command returns,
+            // which would close the step too early, so apply it directly here.
+            tr.setMeta('preventDispatch', true);
+            view.dispatch(
+              closeHistory(view.state.tr.deleteSelection()).setMeta(KEEP_CREDIT_META, true).scrollIntoView(),
+            );
             view.dispatch(closeHistory(view.state.tr));
           }
           return true;

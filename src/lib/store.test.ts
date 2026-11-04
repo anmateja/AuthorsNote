@@ -1,0 +1,221 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { todayKey } from './dates';
+
+let store: typeof import('./store');
+const paragraph = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+
+/** A fresh copy of the store, as when the app starts, reading what's in localStorage. */
+async function startApp() {
+  vi.resetModules();
+  store = await import('./store');
+}
+
+const today = () => store.getState().daily[todayKey()] ?? 0;
+
+beforeEach(startApp);
+
+describe('documents (browser)', () => {
+  it('creates a document and remembers it across restarts', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await startApp();
+    expect(store.getState().docs[id].title).toBe('Chapter');
+  });
+
+  it('two documents created together are separate', async () => {
+    const [a, b] = await Promise.all([store.actions.createDoc(), store.actions.createDoc()]);
+    expect(a).not.toBe(b);
+    store.actions.saveContent(a, paragraph('first'), 1, 1);
+    store.actions.saveContent(b, paragraph('second'), 1, 1);
+    await startApp();
+    expect(JSON.stringify(store.getState().docs[a].content)).toContain('first');
+    expect(JSON.stringify(store.getState().docs[b].content)).toContain('second');
+  });
+
+  it('remembers the last document opened', async () => {
+    const id = await store.actions.createDoc();
+    expect(store.getState().settings.lastEditedId).toBe(id);
+  });
+
+  it('deleting keeps the daily count', async () => {
+    const id = await store.actions.createDoc();
+    store.actions.saveContent(id, paragraph('x'), 5, 5);
+    await store.actions.deleteDoc(id);
+    expect(store.getState().docs[id]).toBeUndefined();
+    expect(today()).toBe(5);
+  });
+
+  it('clears the last-edited document when it is deleted', async () => {
+    const id = await store.actions.createDoc();
+    await store.actions.deleteDoc(id);
+    expect(store.getState().settings.lastEditedId).toBeNull();
+  });
+
+  it('rebaseline changes the count without crediting words', async () => {
+    const id = await store.actions.createDoc();
+    store.actions.rebaseline(id, 100);
+    expect(store.getState().docs[id].wordCount).toBe(100);
+    expect(today()).toBe(0);
+  });
+});
+
+describe("today's count", () => {
+  it('adds up saves', async () => {
+    const id = await store.actions.createDoc();
+    store.actions.saveContent(id, paragraph('x'), 3, 3);
+    store.actions.saveContent(id, paragraph('x'), 5, 2);
+    expect(today()).toBe(5);
+  });
+
+  it('survives a restart', async () => {
+    const id = await store.actions.createDoc();
+    store.actions.saveContent(id, paragraph('x'), 3, 3);
+    await startApp();
+    expect(today()).toBe(3);
+  });
+
+  it('never goes below zero', async () => {
+    const id = await store.actions.createDoc();
+    store.actions.saveContent(id, paragraph('x'), 3, 3);
+    store.actions.saveContent(id, paragraph(''), 0, -10);
+    expect(today()).toBe(0);
+  });
+
+  it('importing credits the whole document to today', async () => {
+    await store.actions.importDoc('Imported', paragraph('x'), 250);
+    expect(today()).toBe(250);
+  });
+});
+
+describe('settings', () => {
+  it('saves goals per month, defaulting to 50,000', () => {
+    const { settings } = store.getState();
+    expect(store.goalFor(settings, '2026-11')).toBe(50000);
+    store.actions.setGoal('2026-11', 1000.4);
+    expect(store.goalFor(store.getState().settings, '2026-11')).toBe(1000);
+    expect(store.goalFor(store.getState().settings, '2026-12')).toBe(50000);
+  });
+
+  it("goals can't be negative", () => {
+    store.actions.setGoal('2026-11', -5);
+    expect(store.goalFor(store.getState().settings, '2026-11')).toBe(0);
+  });
+
+  it('applies the theme to the page and remembers it', async () => {
+    store.actions.setTheme('dark');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    delete document.documentElement.dataset.theme;
+    await startApp();
+    expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('leaves the theme to the system until one is chosen', () => {
+    expect(store.getState().settings.theme).toBeNull();
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+  });
+
+  it('applyMetrics replaces counts and goals', () => {
+    store.actions.applyMetrics({ '2026-11-01': 7 }, { '2026-11': 9 });
+    expect(store.getState().daily).toEqual({ '2026-11-01': 7 });
+    expect(store.getState().settings.goals).toEqual({ '2026-11': 9 });
+  });
+
+  it('shows an error when storage is full, rather than failing silently', async () => {
+    const id = await store.actions.createDoc();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    store.actions.saveContent(id, paragraph('x'), 1, 1);
+    expect(store.getState().storageError).toContain('Browser storage is full');
+  });
+});
+
+describe('projects (browser)', () => {
+  it('creates one and remembers it across restarts', async () => {
+    const id = await store.actions.createProject('Novel', 'A long one');
+    await startApp();
+    expect(store.getState().projects[id]).toMatchObject({ name: 'Novel', description: 'A long one', status: 'ready' });
+  });
+
+  it('a document made in a project belongs to it', async () => {
+    const p = await store.actions.createProject('Novel', '');
+    const d = await store.actions.createDoc(undefined, undefined, undefined, p);
+    expect(store.getState().docs[d].projectId).toBe(p);
+  });
+
+  it('counts words per project', async () => {
+    const a = await store.actions.createProject('A', '');
+    const b = await store.actions.createProject('B', '');
+    const inA = await store.actions.createDoc(undefined, undefined, undefined, a);
+    const inB = await store.actions.createDoc(undefined, undefined, undefined, b);
+    store.actions.saveContent(inA, paragraph('x'), 10, 10);
+    store.actions.saveContent(inB, paragraph('x'), 3, 3);
+    const { docLog } = store.getState();
+    expect(store.projectDaily(docLog, a)[todayKey()]).toBe(10);
+    expect(store.projectDaily(docLog, b)[todayKey()]).toBe(3);
+    expect(today()).toBe(13);
+  });
+
+  it("moving a document brings its words", async () => {
+    const p = await store.actions.createProject('Novel', '');
+    const d = await store.actions.createDoc();
+    store.actions.saveContent(d, paragraph('x'), 6, 6);
+    await store.actions.moveDocToProject(d, p);
+    expect(store.projectDaily(store.getState().docLog, p)[todayKey()]).toBe(6);
+    await store.actions.moveDocToProject(d, null);
+    expect(store.projectDaily(store.getState().docLog, p)[todayKey()]).toBeUndefined();
+  });
+
+  it("a deleted document's words still count towards its project", async () => {
+    const p = await store.actions.createProject('Novel', '');
+    const d = await store.actions.createDoc(undefined, undefined, undefined, p);
+    store.actions.saveContent(d, paragraph('x'), 6, 6);
+    await store.actions.deleteDoc(d);
+    expect(store.projectDaily(store.getState().docLog, p)[todayKey()]).toBe(6);
+  });
+
+  it('counts imports towards the project', async () => {
+    const p = await store.actions.createProject('Novel', '');
+    await store.actions.importDoc('Imported', paragraph('x'), 40, p);
+    expect(store.projectDaily(store.getState().docLog, p)[todayKey()]).toBe(40);
+  });
+
+  it("a project's day never shows below zero", () => {
+    const log = { d: { projectId: 'p', days: { '2026-11-01': -5 } } };
+    expect(store.projectDaily(log, 'p')['2026-11-01']).toBe(0);
+  });
+
+  it('adds up several documents, and ignores other projects', () => {
+    const log = {
+      a: { projectId: 'p', days: { '2026-11-01': 5 } },
+      b: { projectId: 'p', days: { '2026-11-01': 2, '2026-11-02': 1 } },
+      c: { projectId: 'q', days: { '2026-11-01': 100 } },
+    };
+    expect(store.projectDaily(log, 'p')).toEqual({ '2026-11-01': 7, '2026-11-02': 1 });
+  });
+
+  it('goals are per project, defaulting to 50,000', async () => {
+    const p = await store.actions.createProject('Novel', '');
+    store.actions.setProjectGoal(p, '2026-11', 2000);
+    const project = store.getState().projects[p];
+    expect(store.projectGoalFor(project, '2026-11')).toBe(2000);
+    expect(store.projectGoalFor(project, '2026-12')).toBe(50000);
+    expect(store.goalFor(store.getState().settings, '2026-11')).toBe(50000);
+  });
+
+  it('deleting a project can keep its documents', async () => {
+    const p = await store.actions.createProject('Novel', '');
+    const d = await store.actions.createDoc(undefined, undefined, undefined, p);
+    await store.actions.deleteProject(p, { keepDocs: true });
+    expect(store.getState().projects[p]).toBeUndefined();
+    expect(store.getState().docs[d].projectId).toBeNull();
+  });
+
+  it('deleting a project can remove its documents, keeping daily counts', async () => {
+    const p = await store.actions.createProject('Novel', '');
+    const d = await store.actions.createDoc(undefined, undefined, undefined, p);
+    store.actions.saveContent(d, paragraph('x'), 4, 4);
+    await store.actions.deleteProject(p, { keepDocs: false });
+    expect(store.getState().docs[d]).toBeUndefined();
+    expect(today()).toBe(4);
+  });
+});

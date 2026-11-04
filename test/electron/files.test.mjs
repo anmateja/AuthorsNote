@@ -1,0 +1,256 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  assertDocPath, assertProjectDir, cleanName, countWords, createDocFile, createProjectDir, dissolveProjectDir,
+  moveDocFile, readProjectDir, renameDocFile, renameProjectDir, renameWithRetry, writeAtomic, writeExportFolder,
+} from '../../electron/files.mjs';
+
+let dir;
+beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-files-')); });
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+const read = (f) => fs.readFileSync(f, 'utf8');
+const list = (d = dir) => fs.readdirSync(d).sort();
+
+describe('saving two new documents at the same time', () => {
+  it('gives each its own file, so neither overwrites the other', async () => {
+    const [a, b] = await Promise.all([
+      createDocFile(dir, 'Untitled document', 'first'),
+      createDocFile(dir, 'Untitled document', 'second'),
+    ]);
+    expect(a).not.toBe(b);
+    expect(list()).toEqual(['Untitled document (2).nwd', 'Untitled document.nwd']);
+    expect([read(a), read(b)].sort()).toEqual(['first', 'second']);
+  });
+
+  it('still holds for many at once', async () => {
+    const paths = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => createDocFile(dir, 'Untitled document', `doc ${i}`)),
+    );
+    expect(new Set(paths).size).toBe(12);
+    expect(paths.map(read).sort()).toEqual(Array.from({ length: 12 }, (_, i) => `doc ${i}`).sort());
+  });
+
+  it('holds when a rename to the same name happens at the same time', async () => {
+    const existing = await createDocFile(dir, 'Other', 'renamed one');
+    const [created, renamed] = await Promise.all([
+      createDocFile(dir, 'Chapter', 'new one'),
+      renameDocFile(existing, 'Chapter'),
+    ]);
+    expect(created).not.toBe(renamed);
+    expect([read(created), read(renamed)].sort()).toEqual(['new one', 'renamed one']);
+  });
+
+  it('holds when a move brings in a file with the same name', async () => {
+    const other = path.join(dir, 'other');
+    fs.mkdirSync(other);
+    const incoming = await createDocFile(other, 'Chapter', 'moved in');
+    const [created, moved] = await Promise.all([createDocFile(dir, 'Chapter', 'new one'), moveDocFile(incoming, dir)]);
+    expect(created).not.toBe(moved);
+    expect([read(created), read(moved)].sort()).toEqual(['moved in', 'new one']);
+  });
+
+  it('gives two projects with the same name separate folders', async () => {
+    const [a, b] = await Promise.all([createProjectDir(dir, 'Novel', 'one'), createProjectDir(dir, 'Novel', 'two')]);
+    expect(a).not.toBe(b);
+    expect([read(path.join(a, 'project.json')), read(path.join(b, 'project.json'))].sort()).toEqual(['one', 'two']);
+  });
+});
+
+describe('createDocFile', () => {
+  it('never overwrites a file that already exists', async () => {
+    fs.writeFileSync(path.join(dir, 'Chapter.nwd'), 'precious');
+    const file = await createDocFile(dir, 'Chapter', 'new');
+    expect(path.basename(file)).toBe('Chapter (2).nwd');
+    expect(read(path.join(dir, 'Chapter.nwd'))).toBe('precious');
+  });
+
+  it('creates the folder if needed', async () => {
+    const file = await createDocFile(path.join(dir, 'a', 'b'), 'Chapter', 'x');
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it('leaves no temporary files behind', async () => {
+    await createDocFile(dir, 'Chapter', 'x');
+    expect(list()).toEqual(['Chapter.nwd']);
+  });
+});
+
+describe('writeAtomic', () => {
+  it('keeps the last of several overlapping saves to one file', async () => {
+    const file = path.join(dir, 'a.nwd');
+    await Promise.all([1, 2, 3, 4, 5].map((n) => writeAtomic(file, `version ${n}`)));
+    expect(read(file)).toBe('version 5');
+    expect(list()).toEqual(['a.nwd']);
+  });
+});
+
+describe('renameDocFile', () => {
+  it('renames to match the title', async () => {
+    const file = await createDocFile(dir, 'Old', 'text');
+    const renamed = await renameDocFile(file, 'New');
+    expect(list()).toEqual(['New.nwd']);
+    expect(read(renamed)).toBe('text');
+  });
+
+  it("won't overwrite another document", async () => {
+    await createDocFile(dir, 'Taken', 'keep me');
+    const file = await createDocFile(dir, 'Other', 'text');
+    const renamed = await renameDocFile(file, 'Taken');
+    expect(path.basename(renamed)).toBe('Taken (2).nwd');
+    expect(read(path.join(dir, 'Taken.nwd'))).toBe('keep me');
+  });
+
+  it('leaves the path alone when the title is unchanged', async () => {
+    const file = await createDocFile(dir, 'Same', 'text');
+    expect(await renameDocFile(file, 'Same')).toBe(file);
+  });
+
+  it('can change only the capitalisation of a name', async () => {
+    const file = await createDocFile(dir, 'chapter', 'text');
+    const renamed = await renameDocFile(file, 'Chapter');
+    expect(path.basename(renamed)).toBe('Chapter.nwd');
+    expect(list()).toEqual(['Chapter.nwd']);
+  });
+
+  it('waits for a save in progress, so the new file has the latest text', async () => {
+    const file = await createDocFile(dir, 'Old', 'first');
+    const save = writeAtomic(file, 'latest');
+    const renamed = await renameDocFile(file, 'New');
+    await save;
+    expect(read(renamed)).toBe('latest');
+    expect(list()).toEqual(['New.nwd']);
+  });
+});
+
+describe('moveDocFile', () => {
+  it('moves a file into a folder', async () => {
+    const file = await createDocFile(dir, 'Chapter', 'text');
+    const moved = await moveDocFile(file, path.join(dir, 'project'));
+    expect(moved).toBe(path.join(dir, 'project', 'Chapter.nwd'));
+    expect(fs.existsSync(file)).toBe(false);
+    expect(read(moved)).toBe('text');
+  });
+
+  it("won't overwrite a file already there", async () => {
+    const project = path.join(dir, 'project');
+    await createDocFile(project, 'Chapter', 'already here');
+    const moved = await moveDocFile(await createDocFile(dir, 'Chapter', 'incoming'), project);
+    expect(path.basename(moved)).toBe('Chapter (2).nwd');
+    expect(read(path.join(project, 'Chapter.nwd'))).toBe('already here');
+  });
+
+  it('does nothing when already in that folder', async () => {
+    const file = await createDocFile(dir, 'Chapter', 'text');
+    expect(await moveDocFile(file, dir)).toBe(file);
+  });
+});
+
+describe('projects', () => {
+  it('reads project.json and only the .nwd files', async () => {
+    const project = await createProjectDir(dir, 'Novel', '{"name":"Novel"}');
+    await createDocFile(project, 'Chapter', 'text');
+    fs.writeFileSync(path.join(project, 'notes.txt'), 'ignored');
+    const found = await readProjectDir(project);
+    expect(found.data).toBe('{"name":"Novel"}');
+    expect(found.docs.map((p) => path.basename(p))).toEqual(['Chapter.nwd']);
+  });
+
+  it('reads an ordinary folder as not a project', async () => {
+    expect(await readProjectDir(dir)).toBeNull();
+    expect(await readProjectDir(path.join(dir, 'missing'))).toBeNull();
+  });
+
+  it('renames the folder and keeps what is inside', async () => {
+    const project = await createProjectDir(dir, 'Old', 'data');
+    await createDocFile(project, 'Chapter', 'text');
+    const renamed = await renameProjectDir(project, 'New');
+    expect(path.basename(renamed)).toBe('New');
+    expect(list(renamed)).toEqual(['Chapter.nwd', 'project.json']);
+  });
+
+  it("won't rename into an existing folder", async () => {
+    await createProjectDir(dir, 'Taken', 'a');
+    const project = await createProjectDir(dir, 'Other', 'b');
+    expect(path.basename(await renameProjectDir(project, 'Taken'))).toBe('Taken (2)');
+  });
+
+  it('dissolving removes project.json and an empty folder', async () => {
+    const project = await createProjectDir(dir, 'Novel', 'x');
+    await dissolveProjectDir(project);
+    expect(fs.existsSync(project)).toBe(false);
+  });
+
+  it('dissolving leaves other files where they are', async () => {
+    const project = await createProjectDir(dir, 'Novel', 'x');
+    fs.writeFileSync(path.join(project, 'notes.txt'), 'mine');
+    await dissolveProjectDir(project);
+    expect(list(project)).toEqual(['notes.txt']);
+  });
+
+  it('refuses to act on a folder that is not a project', async () => {
+    await expect(renameProjectDir(dir, 'New')).rejects.toThrow('Not a NaNo Writer project folder');
+    await expect(dissolveProjectDir(dir)).rejects.toThrow('Not a NaNo Writer project folder');
+    expect(() => assertProjectDir('relative/path')).toThrow();
+  });
+});
+
+describe('writeExportFolder', () => {
+  it('writes the files into a new folder named after the project', async () => {
+    const out = await writeExportFolder(dir, 'Novel', [{ name: 'a.txt', bytes: Buffer.from('hello') }]);
+    expect(read(path.join(out, 'a.txt'))).toBe('hello');
+  });
+
+  it('never reuses an existing folder', async () => {
+    await writeExportFolder(dir, 'Novel', []);
+    expect(path.basename(await writeExportFolder(dir, 'Novel', []))).toBe('Novel (2)');
+  });
+
+  it("can't be tricked into writing outside the folder", async () => {
+    const out = await writeExportFolder(dir, 'Novel', [{ name: '../../escape.txt', bytes: Buffer.from('x') }]);
+    expect(list(out)).toEqual(['escape.txt']);
+  });
+});
+
+describe('renameWithRetry', () => {
+  const locked = (code) => Object.assign(new Error(code), { code });
+
+  it('retries while Windows has the file locked', async () => {
+    const rename = vi.fn()
+      .mockRejectedValueOnce(locked('EPERM'))
+      .mockRejectedValueOnce(locked('EBUSY'))
+      .mockResolvedValue(undefined);
+    await renameWithRetry('a', 'b', rename);
+    expect(rename).toHaveBeenCalledTimes(3);
+  });
+
+  it('gives up on other errors straight away', async () => {
+    const rename = vi.fn().mockRejectedValue(locked('ENOENT'));
+    await expect(renameWithRetry('a', 'b', rename)).rejects.toThrow('ENOENT');
+    expect(rename).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('small helpers', () => {
+  it('cleanName removes characters Windows forbids', () => {
+    expect(cleanName('Act 1: The "Start"?')).toBe('Act 1  The  Start');
+    expect(cleanName('trailing dots...')).toBe('trailing dots');
+    expect(cleanName('   ')).toBe('Untitled document');
+    expect(cleanName('a'.repeat(300))).toHaveLength(120);
+  });
+
+  it('assertDocPath accepts only absolute .nwd paths', () => {
+    expect(() => assertDocPath(path.join(dir, 'a.nwd'))).not.toThrow();
+    expect(() => assertDocPath(path.join(dir, 'a.exe'))).toThrow();
+    expect(() => assertDocPath('a.nwd')).toThrow();
+    expect(() => assertDocPath(null)).toThrow();
+  });
+
+  it('countWords matches the app counter', () => {
+    expect(countWords("Don't stop, well-known words")).toBe(4);
+    expect(countWords('')).toBe(0);
+  });
+});
