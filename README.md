@@ -148,6 +148,26 @@ below zero, so project figures can add up to slightly more than the overall tota
 
 The old binary `.doc` format and Apple `.pages` files aren't supported. Save them as `.docx` first.
 
+## Testing
+
+| Command | What it does |
+|---|---|
+| `npm test` | Runs the unit tests once (a few seconds) |
+| `npm run test:watch` | Re-runs the affected tests as you edit |
+| `npm run test:e2e` | Builds the desktop app, then runs the end-to-end tests on it (a few minutes) |
+
+- **Unit tests** use [Vitest](https://vitest.dev) and [React Testing Library](https://testing-library.com/react).
+  Tests for app code sit next to it (`src/lib/store.test.ts`). Component tests act like a user: clicking, typing
+  and reading the screen.
+- **Desktop file code** is in `electron/files.mjs`, which has no Electron imports, so `test/electron/` tests it
+  against real temporary files. `store-files.test.mjs` runs the real store on top of it, which is how the
+  races between saves, renames and moves are tested.
+- **End-to-end tests** in `e2e/` use Playwright to drive the real Electron app, with a throwaway profile and
+  folders. They cover what unit tests can't: menus, windows and real clicks. Native dialogs are replaced with
+  fixed answers, so those need a manual check. Each suite prints a line per check, and any app error as `ALERT:`.
+
+`test:e2e` leaves the desktop build in `dist/`. Run `npm run build` afterwards if you need the web build there.
+
 ## Code map
 
 - `src/lib/store.ts`: app state, localStorage persistence and all the actions (word-count deltas live here)
@@ -161,6 +181,7 @@ The old binary `.doc` format and Apple `.pages` files aren't supported. Save the
 - `src/lib/projectExport.ts`: exporting a whole project as a folder or zip
 - `src/lib/useDocCommands.ts`: new / open / import, shared by buttons and the desktop menu
 - `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
+- `electron/files.mjs`: document and project file operations (plain Node, unit-tested)
 - `electron/updates.mjs`: automatic updates (electron-updater)
 - `electron-builder.config.cjs`: installer, code signing and update-publishing settings
 - `scripts/release.mjs`: `npm run desktop:release`

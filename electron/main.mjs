@@ -2,16 +2,18 @@
 // file-system access. The renderer (the React app) reaches these only through
 // the small API exposed in preload.cjs.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
-import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  assertDocPath, assertProjectDir, cleanName, countWords, createDocFile, createProjectDir, dissolveProjectDir,
+  DOC_EXT, moveDocFile, readProjectDir, renameDocFile, renameProjectDir, writeAtomic, writeExportFolder, writeProjectFile,
+} from './files.mjs';
 import { setupUpdates } from './updates.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
-const DOC_EXT = 'nwd';
 const DOC_FILTER = { name: 'NaNo Writer document', extensions: [DOC_EXT] };
 const DATA_FILTER = { name: 'NaNo Writer data', extensions: ['json'] };
 
@@ -164,8 +166,6 @@ function approveClose() {
 
 const send = (channel) => () => win?.webContents.send('menu', channel);
 
-/** Same rule as the app's word counter (src/lib/wordcount.ts), for menu labels. */
-const countWords = (text) => text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
 
 function buildMenu() {
   return Menu.buildFromTemplate([
@@ -203,73 +203,8 @@ function buildMenu() {
 
 // ---------- file helpers ----------
 
-/**
- * On Windows, antivirus or the search indexer can hold a just-written file open
- * for a moment, and renaming it then fails. Those locks clear quickly, so retry
- * briefly before giving up.
- */
-async function renameWithRetry(from, to) {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await fs.rename(from, to);
-    } catch (e) {
-      if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
-      await new Promise((r) => setTimeout(r, 50 * 2 ** attempt)); // 50 ms up to 1.6 s
-    }
-  }
-}
-
 /** Paths the user picked in the export dialog and that haven't been written yet. */
 const approvedExports = new Set();
-
-/** Writes go through a per-file queue and a temp file + rename, so a crash mid-save never leaves half a document. */
-const queues = new Map();
-function writeAtomic(file, data) {
-  const prev = queues.get(file) ?? Promise.resolve();
-  const next = prev.catch(() => {}).then(async () => {
-    await fs.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
-    await fs.writeFile(tmp, data);
-    await renameWithRetry(tmp, file);
-  });
-  queues.set(file, next);
-  next.finally(() => { if (queues.get(file) === next) queues.delete(file); });
-  return next;
-}
-
-function assertDocPath(p) {
-  if (typeof p !== 'string' || !path.isAbsolute(p) || path.extname(p).toLowerCase() !== `.${DOC_EXT}`) {
-    throw new Error(`Not a NaNo Writer document path: ${p}`);
-  }
-}
-
-/** Characters Windows doesn't allow in file names. */
-const cleanName = (name) =>
-  (String(name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/[. ]+$/, '').trim() || 'Untitled document').slice(0, 120);
-
-/** "Chapter 1.nwd", or "Chapter 1 (2).nwd" if that already exists. */
-async function uniquePath(dir, base, ext, except) {
-  for (let i = 1; ; i++) {
-    const candidate = path.join(dir, `${base}${i === 1 ? '' : ` (${i})`}.${ext}`);
-    if (candidate === except || !existsSync(candidate)) return candidate;
-  }
-}
-
-/** "My Novel", or "My Novel (2)" if that folder already exists. */
-async function uniqueDir(parent, base, except) {
-  for (let i = 1; ; i++) {
-    const candidate = path.join(parent, `${base}${i === 1 ? '' : ` (${i})`}`);
-    if (candidate === except || !existsSync(candidate)) return candidate;
-  }
-}
-
-const PROJECT_FILE = 'project.json';
-const isProjectDir = (dir) => path.isAbsolute(dir) && existsSync(path.join(dir, PROJECT_FILE));
-
-/** Project operations only ever touch folders that really are projects. */
-function assertProjectDir(dir) {
-  if (typeof dir !== 'string' || !isProjectDir(dir)) throw new Error(`Not a NaNo Writer project folder: ${dir}`);
-}
 
 const defaultDocsDir = () => path.join(app.getPath('documents'), 'NaNo Writer');
 
@@ -315,78 +250,17 @@ function registerIpc() {
     await writeAtomic(file, data);
   });
 
-  /** Creates a new document file in `dir`, named after the title, without overwriting anything. */
-  handle('createDoc', async (dir, title, data) => {
-    const file = await uniquePath(dir, cleanName(title), DOC_EXT);
-    await writeAtomic(file, data);
-    return file;
-  });
-
-  /** Renames a document file to match its title; returns the (possibly unchanged) path. */
-  handle('renameDoc', async (file, title) => {
-    assertDocPath(file);
-    const target = await uniquePath(path.dirname(file), cleanName(title), DOC_EXT, file);
-    if (target === file) return file;
-    await (queues.get(file) ?? Promise.resolve());
-    await renameWithRetry(file, target);
-    return target;
-  });
+  handle('createDoc', createDocFile);
+  handle('renameDoc', renameDocFile);
 
   // ---------- projects: a folder holding project.json and the project's .nwd files ----------
 
-  /** Creates a new project folder inside `parentDir`, without reusing an existing folder. */
-  handle('createProject', async (parentDir, name, data) => {
-    const dir = await uniqueDir(parentDir, cleanName(name));
-    await writeAtomic(path.join(dir, PROJECT_FILE), data);
-    return dir;
-  });
-
-  /** Reads a project folder: its project.json and the .nwd files in it. Null if it isn't one. */
-  handle('readProject', async (dir) => {
-    if (typeof dir !== 'string' || !isProjectDir(dir)) return null;
-    const entries = await fs.readdir(dir);
-    return {
-      data: await fs.readFile(path.join(dir, PROJECT_FILE), 'utf8'),
-      docs: entries.filter((f) => f.toLowerCase().endsWith(`.${DOC_EXT}`)).map((f) => path.join(dir, f)),
-    };
-  });
-
-  handle('writeProject', async (dir, data) => {
-    assertProjectDir(dir);
-    await writeAtomic(path.join(dir, PROJECT_FILE), data);
-  });
-
-  /** Renames a project's folder to match its name; returns the (possibly unchanged) path. */
-  handle('renameProject', async (dir, name) => {
-    assertProjectDir(dir);
-    const target = await uniqueDir(path.dirname(dir), cleanName(name), dir);
-    if (target !== dir) await renameWithRetry(dir, target);
-    return target;
-  });
-
-  /** Moves a document's file into another folder, never overwriting; returns its new path. */
-  handle('moveDoc', async (file, destDir) => {
-    assertDocPath(file);
-    if (path.resolve(path.dirname(file)).toLowerCase() === path.resolve(destDir).toLowerCase()) return file;
-    await fs.mkdir(destDir, { recursive: true });
-    const target = await uniquePath(destDir, path.basename(file, path.extname(file)), DOC_EXT);
-    await (queues.get(file) ?? Promise.resolve());
-    try {
-      await renameWithRetry(file, target);
-    } catch (e) {
-      if (e.code !== 'EXDEV') throw e; // different drive: rename can't work, so copy then delete
-      await fs.copyFile(file, target);
-      await fs.unlink(file);
-    }
-    return target;
-  });
-
-  /** Stops a folder being a project: removes project.json, and the folder too if that leaves it empty. */
-  handle('dissolveProject', async (dir) => {
-    assertProjectDir(dir);
-    await fs.unlink(path.join(dir, PROJECT_FILE));
-    await fs.rmdir(dir).catch(() => {}); // not empty: other files stay where they are
-  });
+  handle('createProject', createProjectDir);
+  handle('readProject', readProjectDir);
+  handle('writeProject', writeProjectFile);
+  handle('renameProject', renameProjectDir);
+  handle('moveDoc', moveDocFile);
+  handle('dissolveProject', dissolveProjectDir);
 
   /** Moves a project folder, with everything in it, to the Recycle Bin. */
   handle('trashProject', async (dir) => {
@@ -406,13 +280,10 @@ function registerIpc() {
     return r.filePaths[0];
   });
 
-  /** Creates "<parent>\<name>" (never reusing a folder) and writes the files into it. */
+  /** Writes the export into a new folder inside the one just chosen. */
   handle('writeExportFolder', async (parentDir, name, files) => {
     if (!approvedExports.delete(parentDir)) throw new Error('Export folder was not chosen by the user.');
-    const dir = await uniqueDir(parentDir, cleanName(name));
-    await fs.mkdir(dir, { recursive: true });
-    for (const f of files) await writeAtomic(path.join(dir, path.basename(f.name)), Buffer.from(f.bytes));
-    return dir;
+    return writeExportFolder(parentDir, name, files);
   });
 
   handle('saveDocAs', async (startDir, title, data) => {
