@@ -82,8 +82,8 @@ What's different on the desktop:
 *Settings → Your data* has **Export data** and **Import data**, in both versions.
 
 - **Export data** saves your daily word counts and monthly goals to
-  `NaNo Writer data <date>.json`. It doesn't include documents or preferences such as the week
-  start day.
+  `NaNo Writer data <date>.json`. It doesn't include documents, per-project word counts, or
+  preferences such as the week start day.
 - **Import data** shows a summary (days added, days raised, days kept, total before and after) and
   asks before changing anything. It merges rather than replaces: **for each day, the larger of the
   two counts is kept**, and the same for each month's goal. Importing the same file twice, or a
@@ -99,6 +99,31 @@ What's different on the desktop:
 - **Settings** (`/settings`): Light or Dark theme (until you choose, it follows the system setting), the default save folder (desktop), updates (desktop), data export/import and the week start day.
 
 The brand colour is purple `#a949d6`, defined as `--accent` in `src/styles.css`; small purple text uses the readability-adjusted `--accent-text`. Charts and progress bars use the same purple (`--series-1`).
+
+## Projects
+
+A project groups documents, with its own name, description and monthly goals.
+
+- **Create** one from *Projects* on Home. **Add documents** by dragging them onto a project card, with the
+  *Move to project* button on a document's row, or with *New document* or *Import* on the project's page.
+- **Metrics:** the project's page shows today's words, this month's words and its goal. On the Metrics page,
+  *Show* filters every figure by project, and a goal set while filtered is that project's goal (50,000 by default).
+- **Export:** *Export project* on its page saves every document in the chosen format, as a folder named after
+  the project or a `.zip` containing that folder. In a browser, folder export needs Chrome or Edge; other
+  browsers get the zip.
+- **Delete project** offers *keep documents* (they leave the project) or *delete documents too*. Either way,
+  your daily word counts are kept.
+
+**How they're stored.** On the desktop a project is a folder (in your default save folder) holding `project.json`
+(name, description, goals) and the project's `.nwd` files. Moving a document in or out moves its file, renaming
+the project renames the folder, and a `.nwd` copied into the folder appears in the project at the next start.
+*Open project* adds an existing project folder. In the browser, projects are stored with everything else in
+localStorage.
+
+**How project word counts work.** The app logs each document's words per day, and a project's figures add up
+the logs of its documents, so moving a document moves its history. Words written before this feature existed
+have no per-document record, so they appear in the overall counts but in no project. A project's day never shows
+below zero, so project figures can add up to slightly more than the overall total on a day with heavy deletions.
 
 ## How word counting works
 
@@ -133,6 +158,7 @@ The old binary `.doc` format and Apple `.pages` files aren't supported. Save the
 - `src/pages/`: Home, Metrics, Settings, Write
 - `src/lib/desktop.ts`: the desktop API's types, and the `.nwd` file format
 - `src/lib/metricsData.ts`: the word-count backup file format and the "keep the larger number" merge
+- `src/lib/projectExport.ts`: exporting a whole project as a folder or zip
 - `src/lib/useDocCommands.ts`: new / open / import, shared by buttons and the desktop menu
 - `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
 - `electron/updates.mjs`: automatic updates (electron-updater)

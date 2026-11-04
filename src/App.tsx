@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { NavLink, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { Home } from './pages/Home';
 import { Metrics } from './pages/Metrics';
+import { Project } from './pages/Project';
 import { Settings } from './pages/Settings';
 import { Write } from './pages/Write';
 import { Icon } from './components/Icon';
@@ -77,6 +78,7 @@ export default function App() {
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="metrics" element={<Metrics />} />
+        <Route path="projects/:id" element={<Project />} />
         <Route path="settings" element={<Settings />} />
         <Route path="write/:id" element={<Write />} />
         <Route path="*" element={<Home />} />

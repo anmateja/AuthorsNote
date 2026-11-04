@@ -19,6 +19,18 @@ export interface DesktopApi {
   trashDoc(path: string): Promise<void>;
   showInFolder(path: string): Promise<void>;
   takePendingOpens(): Promise<string[]>;
+  /** Creates a project folder holding project.json; returns its path. */
+  createProject(parentDir: string, name: string, data: string): Promise<string>;
+  /** Reads a project folder; null if the folder isn't a project (or has gone). */
+  readProject(dir: string): Promise<{ data: string; docs: string[] } | null>;
+  writeProject(dir: string, data: string): Promise<void>;
+  renameProject(dir: string, name: string): Promise<string>;
+  /** Moves a document's file into a folder; returns its new path. */
+  moveDoc(path: string, destDir: string): Promise<string>;
+  dissolveProject(dir: string): Promise<void>;
+  trashProject(dir: string): Promise<void>;
+  chooseExportFolder(startDir: string | null): Promise<string | null>;
+  writeExportFolder(parentDir: string, name: string, files: { name: string; bytes: Uint8Array }[]): Promise<string>;
   /** Makes the window frame, menus and dialogs light or dark to match the app. */
   setTheme(theme: 'light' | 'dark' | 'system'): Promise<void>;
   /** Shows a Save dialog for a metrics backup and writes it. Returns the path, or null if cancelled. */
@@ -104,3 +116,31 @@ export function parseDoc(text: string): Omit<DocFile, 'format' | 'version'> {
 export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 /** "C:\Users\me\Documents\NaNo Writer\Chapter 1.nwd" → "C:\Users\me\Documents\NaNo Writer" */
 export const dirName = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
+
+// ---------- project.json ----------
+
+/** What's stored in a project folder's project.json. */
+export interface ProjectFile {
+  id: string;
+  name: string;
+  description: string;
+  goals: Record<string, number>;
+  createdAt: number;
+}
+
+export function serializeProject(p: ProjectFile): string {
+  const { id, name, description, goals, createdAt } = p;
+  return JSON.stringify({ format: 'nanowriter-project', version: 1, id, name, description, goals, createdAt }, null, 2);
+}
+
+export function parseProject(text: string): ProjectFile {
+  const data = JSON.parse(text) as Partial<ProjectFile> & { format?: string };
+  if (data.format !== 'nanowriter-project' || !data.id) throw new Error("This isn't a NaNo Writer project.");
+  return {
+    id: data.id,
+    name: data.name ?? 'Untitled project',
+    description: data.description ?? '',
+    goals: data.goals ?? {},
+    createdAt: data.createdAt ?? Date.now(),
+  };
+}

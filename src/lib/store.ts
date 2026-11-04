@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { EMPTY_DOC } from './extensions';
 import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
-import { desktop, dirName, parseDoc, serializeDoc } from './desktop';
+import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject } from './desktop';
 
 /**
  * Where a document's content is:
@@ -25,6 +25,34 @@ export interface WritingDoc {
   /** Desktop only: the file name was chosen by the app, so it follows the title when renamed. */
   autoNamed?: boolean;
   status?: DocStatus;
+  /** The project this document belongs to, if any. */
+  projectId?: string | null;
+}
+
+/**
+ * A group of documents with its own name, description and goals.
+ * On the desktop it's a folder (`dirPath`) holding project.json and the
+ * project's .nwd files. In the browser it's a record in localStorage.
+ */
+export interface Project {
+  id: string;
+  name: string;
+  description: string;
+  /** Word goal per month, like Settings.goals. Missing months default to DEFAULT_GOAL. */
+  goals: Record<MonthKey, number>;
+  createdAt: number;
+  dirPath?: string;
+  status?: DocStatus;
+}
+
+/**
+ * Words credited to one document per day. Project metrics add these up by
+ * `projectId`, so moving a document moves its history, and a deleted document's
+ * words still count towards its project, just as they stay in the daily totals.
+ */
+export interface DocLog {
+  projectId: string | null;
+  days: Record<DayKey, number>;
 }
 
 export interface Settings {
@@ -46,6 +74,8 @@ export type Theme = 'light' | 'dark';
 
 export interface AppState {
   docs: Record<string, WritingDoc>;
+  projects: Record<string, Project>;
+  docLog: Record<string, DocLog>;
   /** Net words credited per day: deletions subtract, but never below zero. */
   daily: Record<DayKey, number>;
   settings: Settings;
@@ -56,6 +86,8 @@ export const DEFAULT_GOAL = 50000;
 
 const PREFIX = 'nanowriter:';
 const DOC_PREFIX = `${PREFIX}doc:`;
+const PROJECT_PREFIX = `${PREFIX}project:`;
+const DOC_LOG_KEY = `${PREFIX}doclog`;
 const DAILY_KEY = `${PREFIX}daily`;
 const SETTINGS_KEY = `${PREFIX}settings`;
 
@@ -74,9 +106,14 @@ function readJSON<T>(key: string): T | null {
 
 function load(): AppState {
   const docs: Record<string, WritingDoc> = {};
+  const projects: Record<string, Project> = {};
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
+      if (key?.startsWith(PROJECT_PREFIX)) {
+        const project = readJSON<Project>(key);
+        if (project?.id) projects[project.id] = { ...project, status: project.dirPath ? 'loading' : 'ready' };
+      }
       if (!key?.startsWith(DOC_PREFIX)) continue;
       const doc = readJSON<WritingDoc>(key);
       if (!doc?.id) continue;
@@ -90,6 +127,8 @@ function load(): AppState {
   }
   return {
     docs,
+    projects,
+    docLog: readJSON<Record<string, DocLog>>(DOC_LOG_KEY) ?? {},
     daily: readJSON<Record<DayKey, number>>(DAILY_KEY) ?? {},
     settings: { ...DEFAULT_SETTINGS, ...readJSON<Partial<Settings>>(SETTINGS_KEY) },
     storageError: null,
@@ -150,23 +189,24 @@ function addToToday(delta: number): Record<DayKey, number> {
 // ---------- document files (desktop) ----------
 
 /**
- * File operations for a document run one at a time, in order, so a rename can't
- * race a save. Each save writes the document as it is when the save runs, and
+ * File operations run one at a time, in order, across all documents and projects,
+ * so nothing can race a rename: moving or renaming a project changes many files'
+ * paths at once. Each save writes the document as it is when the save runs, and
  * at most one save per document waits in the queue.
  */
-const fileQueues = new Map<string, Promise<void>>();
+let fileQueue: Promise<unknown> = Promise.resolve();
 const saveQueued = new Set<string>();
 
-function enqueueFileTask<T>(id: string, task: () => Promise<T>): Promise<T> {
-  const run = (fileQueues.get(id) ?? Promise.resolve()).then(task);
-  fileQueues.set(id, run.then(() => {}, () => {}));
+function enqueueFileTask<T>(task: () => Promise<T>): Promise<T> {
+  const run = fileQueue.then(task);
+  fileQueue = run.catch(() => {});
   return run;
 }
 
 function scheduleFileSave(id: string) {
   if (!desktop || saveQueued.has(id)) return;
   saveQueued.add(id);
-  enqueueFileTask(id, async () => {
+  enqueueFileTask(async () => {
     saveQueued.delete(id);
     const doc = state.docs[id];
     if (!doc?.filePath || doc.status !== 'ready') return;
@@ -191,11 +231,11 @@ export function registerFlusher(flush: () => void) {
  */
 export async function saveEverything() {
   flushers.forEach((flush) => flush());
-  // A queue can gain a new task while we wait (e.g. a save after a rename), so repeat until it's quiet.
+  // More can be queued while we wait (e.g. a save after a rename), so repeat until it's quiet.
   for (let round = 0; round < 5; round++) {
-    const pending = [...fileQueues.values()];
-    await Promise.all(pending);
-    if ([...fileQueues.values()].every((p, i) => p === pending[i]) && fileQueues.size === pending.length) return;
+    const pending = fileQueue;
+    await pending;
+    if (pending === fileQueue) return;
   }
 }
 
@@ -218,8 +258,10 @@ function updateSettings(patch: Partial<Settings>) {
   setState({ settings });
 }
 
-/** The folder new documents go in: the one chosen in Settings, or Documents\NaNo Writer. */
-async function saveDir(): Promise<string> {
+/** Where a new document goes: its project's folder, else the default folder. */
+async function saveDir(projectId?: string | null): Promise<string> {
+  const projectDir = projectId ? state.projects[projectId]?.dirPath : undefined;
+  if (projectDir) return projectDir;
   const chosen = state.settings.defaultSaveDir;
   if (chosen && (await desktop!.exists(chosen))) return chosen;
   return desktop!.defaultDocsDir();
@@ -232,25 +274,114 @@ async function readDocFile(path: string) {
 
 const samePath = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-/** Desktop startup: read every listed document's file, and move any browser-only documents into files. */
+/** Desktop: the project whose folder a file is in, if any. A document's folder decides its project. */
+const projectForPath = (path: string) =>
+  Object.values(state.projects).find((p) => samePath(p.dirPath, dirName(path)))?.id ?? null;
+
+function putProject(project: Project, { saveFile = true } = {}) {
+  const { status: _status, ...stored } = project;
+  write(PROJECT_PREFIX + project.id, stored);
+  setState({ projects: { ...state.projects, [project.id]: project } });
+  if (saveFile && project.dirPath) {
+    enqueueFileTask(async () => {
+      const current = state.projects[project.id];
+      if (current?.dirPath) await desktop!.writeProject(current.dirPath, serializeProject(current));
+    }).catch((e) => setState({ storageError: `Couldn't save project "${project.name}": ${errorText(e)}` }));
+  }
+}
+
+function updateProject(id: string, patch: Partial<Project>, opts?: { saveFile?: boolean }) {
+  const project = state.projects[id];
+  if (project) putProject({ ...project, ...patch }, opts);
+}
+
+function forgetProject(id: string) {
+  const projects = { ...state.projects };
+  delete projects[id];
+  write(PROJECT_PREFIX + id, null);
+  setState({ projects });
+}
+
+function writeDocLog(docLog: Record<string, DocLog>) {
+  write(DOC_LOG_KEY, docLog);
+  return docLog;
+}
+
+/** Adds words to a document's daily log. */
+function logWords(doc: WritingDoc, credit: number): Record<string, DocLog> {
+  if (!credit) return state.docLog;
+  const entry = state.docLog[doc.id] ?? { projectId: doc.projectId ?? null, days: {} };
+  const day = todayKey();
+  const days = { ...entry.days, [day]: (entry.days[day] ?? 0) + credit };
+  return writeDocLog({ ...state.docLog, [doc.id]: { ...entry, days } });
+}
+
+/** Records which project a document is in, on the document and on its daily log. */
+function assignProject(id: string, projectId: string | null, patch: Partial<WritingDoc> = {}) {
+  updateDoc(id, { ...patch, projectId }, { saveFile: false });
+  const entry = state.docLog[id];
+  if (entry && entry.projectId !== projectId) {
+    setState({ docLog: writeDocLog({ ...state.docLog, [id]: { ...entry, projectId } }) });
+  }
+}
+
+/** Adds a file to the document list, or refreshes the existing entry for it. */
+async function addDocFromFile(path: string): Promise<string> {
+  const known = Object.values(state.docs).find((d) => samePath(d.filePath, path));
+  const file = await readDocFile(path);
+  if (known) {
+    // Re-read it: the file may have been changed or restored since.
+    assignProject(known.id, projectForPath(path), { ...file, status: 'ready' });
+    return known.id;
+  }
+  const doc: WritingDoc = {
+    id: newId(), ...file, filePath: path, autoNamed: false, status: 'ready', projectId: projectForPath(path),
+  };
+  putDoc(doc, {}, { saveFile: false });
+  return doc.id;
+}
+
+/** Desktop startup: read each project folder and document file, and move browser-only items into files. */
 async function initDesktop() {
+  for (const project of Object.values(state.projects)) {
+    try {
+      if (!project.dirPath) {
+        // Created before this was a desktop app (e.g. in the dev server's browser storage).
+        const dirPath = await desktop!.createProject(await saveDir(), project.name, serializeProject(project));
+        updateProject(project.id, { dirPath, status: 'ready' }, { saveFile: false });
+        continue;
+      }
+      const found = await desktop!.readProject(project.dirPath);
+      if (!found) throw new Error('missing');
+      updateProject(project.id, { ...parseProject(found.data), status: 'ready' }, { saveFile: false });
+    } catch {
+      updateProject(project.id, { status: 'missing' }, { saveFile: false });
+    }
+  }
   for (const doc of Object.values(state.docs)) {
     if (doc.filePath) {
       try {
         if (!(await desktop!.exists(doc.filePath))) throw new Error('missing');
         const file = await readDocFile(doc.filePath);
-        updateDoc(doc.id, { ...file, status: 'ready' }, { saveFile: false });
+        assignProject(doc.id, projectForPath(doc.filePath), { ...file, status: 'ready' });
       } catch {
         updateDoc(doc.id, { status: 'missing' }, { saveFile: false });
       }
     } else {
-      // Created before this was a desktop app (e.g. in the dev server's browser storage).
       try {
-        const filePath = await desktop!.createDoc(await saveDir(), doc.title, serializeDoc(doc));
+        const filePath = await desktop!.createDoc(await saveDir(doc.projectId), doc.title, serializeDoc(doc));
         updateDoc(doc.id, { filePath, autoNamed: true, status: 'ready' }, { saveFile: false });
       } catch (e) {
         setState({ storageError: `Couldn't move "${doc.title}" into a file: ${errorText(e)}` });
       }
+    }
+  }
+  // Documents put into a project's folder from outside the app.
+  for (const project of Object.values(state.projects)) {
+    if (project.status !== 'ready' || !project.dirPath) continue;
+    const found = await desktop!.readProject(project.dirPath).catch(() => null);
+    for (const path of found?.docs ?? []) {
+      if (!Object.values(state.docs).some((d) => samePath(d.filePath, path))) await addDocFromFile(path).catch(() => {});
     }
   }
 }
@@ -283,12 +414,16 @@ function forgetDoc(id: string) {
 // ---------- actions ----------
 
 export const actions = {
-  /** Creates a document. On desktop it's saved straight away as a file in the default folder. */
-  async createDoc(title = 'Untitled document', content: JSONContent = EMPTY_DOC, wordCount = 0): Promise<string> {
+  /** Creates a document. On desktop it's saved straight away as a file in its project's or the default folder. */
+  async createDoc(
+    title = 'Untitled document', content: JSONContent = EMPTY_DOC, wordCount = 0, projectId: string | null = null,
+  ): Promise<string> {
     const now = Date.now();
-    const doc: WritingDoc = { id: newId(), title, content, wordCount, createdAt: now, updatedAt: now, status: 'ready' };
+    const doc: WritingDoc = {
+      id: newId(), title, content, wordCount, createdAt: now, updatedAt: now, status: 'ready', projectId,
+    };
     if (desktop) {
-      doc.filePath = await desktop.createDoc(await saveDir(), title, serializeDoc(doc));
+      doc.filePath = await desktop.createDoc(await saveDir(projectId), title, serializeDoc(doc));
       doc.autoNamed = true;
     }
     putDoc(doc, {}, { saveFile: false });
@@ -297,9 +432,9 @@ export const actions = {
   },
 
   /** Creates a document from an imported file and credits its words to today. */
-  async importDoc(title: string, content: JSONContent, wordCount: number): Promise<string> {
-    const id = await actions.createDoc(title, content, wordCount);
-    setState({ daily: addToToday(wordCount) });
+  async importDoc(title: string, content: JSONContent, wordCount: number, projectId: string | null = null): Promise<string> {
+    const id = await actions.createDoc(title, content, wordCount, projectId);
+    setState({ daily: addToToday(wordCount), docLog: logWords(state.docs[id], wordCount) });
     return id;
   },
 
@@ -311,8 +446,9 @@ export const actions = {
     const doc = state.docs[id];
     if (!doc) return;
     const today = state.daily[todayKey()] ?? 0;
-    const daily = addToToday(credit < 0 ? Math.max(credit, -Math.max(0, today)) : credit);
-    putDoc({ ...doc, content, wordCount, updatedAt: Date.now() }, { daily });
+    const applied = credit < 0 ? Math.max(credit, -Math.max(0, today)) : credit;
+    const daily = addToToday(applied);
+    putDoc({ ...doc, content, wordCount, updatedAt: Date.now() }, { daily, docLog: logWords(doc, applied) });
     if (state.settings.lastEditedId !== id) updateSettings({ lastEditedId: id });
   },
 
@@ -328,7 +464,7 @@ export const actions = {
     if (!doc || doc.title === title) return;
     updateDoc(id, { title, updatedAt: Date.now() });
     if (desktop && doc.filePath && doc.autoNamed) {
-      enqueueFileTask(id, async () => {
+      enqueueFileTask(async () => {
         const current = state.docs[id];
         if (!current?.filePath) return;
         const filePath = await desktop!.renameDoc(current.filePath, current.title);
@@ -342,7 +478,7 @@ export const actions = {
     const doc = state.docs[id];
     if (desktop && doc?.filePath) {
       const filePath = doc.filePath;
-      await enqueueFileTask(id, () => desktop!.trashDoc(filePath));
+      await enqueueFileTask(() => desktop!.trashDoc(filePath));
     }
     forgetDoc(id);
   },
@@ -350,7 +486,7 @@ export const actions = {
   /** Desktop: takes a document off the list but leaves its file where it is. */
   async removeFromList(id: string) {
     // Let any save still queued for it finish first, so the file has the latest text.
-    await enqueueFileTask(id, async () => {});
+    await enqueueFileTask(async () => {});
     forgetDoc(id);
   },
 
@@ -358,17 +494,7 @@ export const actions = {
   async openPaths(paths: string[]): Promise<string[]> {
     const ids: string[] = [];
     for (const path of paths) {
-      const known = Object.values(state.docs).find((d) => samePath(d.filePath, path));
-      const file = await readDocFile(path);
-      if (known) {
-        // Re-read it: the file may have been changed or restored since.
-        updateDoc(known.id, { ...file, status: 'ready' }, { saveFile: false });
-        ids.push(known.id);
-      } else {
-        const doc: WritingDoc = { id: newId(), ...file, filePath: path, autoNamed: false, status: 'ready' };
-        putDoc(doc, {}, { saveFile: false });
-        ids.push(doc.id);
-      }
+      ids.push(await addDocFromFile(path));
       updateSettings({ lastDir: dirName(path) });
     }
     if (ids.length) updateSettings({ lastEditedId: ids[ids.length - 1] });
@@ -380,9 +506,9 @@ export const actions = {
     const doc = state.docs[id];
     if (!desktop || !doc) return null;
     const start = state.settings.lastDir ?? (doc.filePath ? dirName(doc.filePath) : null);
-    const filePath = await enqueueFileTask(id, () => desktop!.saveDocAs(start, doc.title, serializeDoc(state.docs[id])));
+    const filePath = await enqueueFileTask(() => desktop!.saveDocAs(start, doc.title, serializeDoc(state.docs[id])));
     if (!filePath) return null;
-    updateDoc(id, { filePath, autoNamed: false, status: 'ready' }, { saveFile: false });
+    assignProject(id, projectForPath(filePath), { filePath, autoNamed: false, status: 'ready' });
     updateSettings({ lastDir: dirName(filePath) });
     return filePath;
   },
@@ -393,9 +519,116 @@ export const actions = {
     const [path] = await desktop.openDocDialog(state.settings.lastDir);
     if (!path) return false;
     const file = await readDocFile(path);
-    updateDoc(id, { ...file, filePath: path, autoNamed: false, status: 'ready' }, { saveFile: false });
+    assignProject(id, projectForPath(path), { ...file, filePath: path, autoNamed: false, status: 'ready' });
     updateSettings({ lastDir: dirName(path) });
     return true;
+  },
+
+  // ---------- projects ----------
+
+  /** Creates a project. On desktop it's a new folder inside the default save folder. */
+  async createProject(name: string, description: string): Promise<string> {
+    const project: Project = {
+      id: newId(), name, description, goals: {}, createdAt: Date.now(), status: 'ready',
+    };
+    if (desktop) project.dirPath = await desktop.createProject(await saveDir(), name, serializeProject(project));
+    putProject(project, { saveFile: false });
+    return project.id;
+  },
+
+  /** Updates a project's name or description. On desktop, its folder is renamed to match. */
+  updateProject(id: string, patch: { name?: string; description?: string }) {
+    const project = state.projects[id];
+    if (!project) return;
+    updateProject(id, patch);
+    if (!project.dirPath || !patch.name || patch.name === project.name) return;
+    enqueueFileTask(async () => {
+      const current = state.projects[id];
+      if (!current?.dirPath) return;
+      const oldDir = current.dirPath;
+      const dirPath = await desktop!.renameProject(oldDir, current.name);
+      if (dirPath === oldDir) return;
+      updateProject(id, { dirPath }, { saveFile: false });
+      for (const doc of Object.values(state.docs)) {
+        if (doc.filePath && samePath(dirName(doc.filePath), oldDir)) {
+          updateDoc(doc.id, { filePath: dirPath + doc.filePath.slice(oldDir.length) }, { saveFile: false });
+        }
+      }
+    }).catch((e) => setState({ storageError: `Couldn't rename the project folder: ${errorText(e)}` }));
+  },
+
+  setProjectGoal(id: string, month: MonthKey, goal: number) {
+    const project = state.projects[id];
+    if (project) updateProject(id, { goals: { ...project.goals, [month]: Math.max(0, Math.round(goal)) } });
+  },
+
+  /** Puts a document in a project (or none). On desktop its file moves to that folder. */
+  async moveDocToProject(docId: string, projectId: string | null) {
+    const doc = state.docs[docId];
+    if (!doc || (doc.projectId ?? null) === projectId) return;
+    if (!desktop || !doc.filePath || doc.status === 'missing') {
+      assignProject(docId, projectId);
+      return;
+    }
+    const dest = await saveDir(projectId);
+    await enqueueFileTask(async () => {
+      const current = state.docs[docId];
+      if (!current?.filePath) return;
+      assignProject(docId, projectId, { filePath: await desktop!.moveDoc(current.filePath, dest) });
+    });
+  },
+
+  /**
+   * Deletes a project. With keepDocs, its documents leave the project first (on
+   * desktop, back to the default folder); otherwise they go with it (on desktop,
+   * the whole folder goes to the Recycle Bin). Daily word counts are kept.
+   */
+  async deleteProject(id: string, { keepDocs }: { keepDocs: boolean }) {
+    const project = state.projects[id];
+    if (!project) return;
+    const docs = Object.values(state.docs).filter((d) => d.projectId === id);
+    if (keepDocs) {
+      for (const doc of docs) await actions.moveDocToProject(doc.id, null);
+    }
+    const dir = project.dirPath;
+    if (dir) {
+      await enqueueFileTask(() => (keepDocs ? desktop!.dissolveProject(dir) : desktop!.trashProject(dir)));
+    }
+    if (!keepDocs) docs.forEach((d) => forgetDoc(d.id));
+    forgetProject(id);
+  },
+
+  /** Desktop: a project whose folder is gone leaves the list, with its documents. */
+  removeProjectFromList(id: string) {
+    Object.values(state.docs).filter((d) => d.projectId === id).forEach((d) => forgetDoc(d.id));
+    forgetProject(id);
+  },
+
+  /**
+   * Desktop: adds an existing project folder, chosen with the Windows dialog,
+   * and its documents. A project already in the list (whose folder may have
+   * moved) is pointed at the new location. Returns its id, or null if cancelled.
+   */
+  async openProjectFolder(): Promise<string | null> {
+    if (!desktop) return null;
+    const dir = await desktop.pickFolder(state.settings.lastDir);
+    if (!dir) return null;
+    const found = await desktop.readProject(dir);
+    if (!found) throw new Error("That folder has no project.json, so it isn't a NaNo Writer project.");
+    const file = parseProject(found.data);
+    const oldDir = state.projects[file.id]?.dirPath;
+    putProject({ ...file, dirPath: dir, status: 'ready' }, { saveFile: false });
+    // The folder moved: keep the existing documents (and their word history) at their new paths.
+    if (oldDir && !samePath(oldDir, dir)) {
+      for (const doc of Object.values(state.docs)) {
+        if (doc.filePath && samePath(dirName(doc.filePath), oldDir)) {
+          updateDoc(doc.id, { filePath: dir + doc.filePath.slice(oldDir.length) }, { saveFile: false });
+        }
+      }
+    }
+    for (const path of found.docs) await addDocFromFile(path);
+    updateSettings({ lastDir: dir });
+    return file.id;
   },
 
   markOpened(id: string) {
@@ -440,3 +673,20 @@ export const goalFor = (s: Settings, month: MonthKey = toMonthKey(new Date())) =
 
 /** Desktop: the folder new documents will be saved in (for display). */
 export const resolveSaveDir = () => (desktop ? saveDir() : Promise.resolve(null));
+
+export const projectGoalFor = (p: Project, month: MonthKey = toMonthKey(new Date())) =>
+  p.goals[month] ?? DEFAULT_GOAL;
+
+/**
+ * Words per day for a project: the sum of its documents' logs. A day never shows
+ * below zero, in line with the overall daily count.
+ */
+export function projectDaily(docLog: Record<string, DocLog>, projectId: string): Record<DayKey, number> {
+  const totals: Record<DayKey, number> = {};
+  for (const entry of Object.values(docLog)) {
+    if (entry.projectId !== projectId) continue;
+    for (const [day, n] of Object.entries(entry.days)) totals[day] = (totals[day] ?? 0) + n;
+  }
+  for (const day of Object.keys(totals)) totals[day] = Math.max(0, totals[day]);
+  return totals;
+}

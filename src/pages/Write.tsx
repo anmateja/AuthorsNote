@@ -172,7 +172,8 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
     },
   });
 
-  const { daily, settings } = useAppState();
+  const { daily, settings, projects } = useAppState();
+  const project = doc.projectId ? projects[doc.projectId] : undefined;
   // Show today's total including credit not yet saved.
   const todayWords = Math.max(0, (daily[todayKey()] ?? 0) + live.pending);
   const target = Math.ceil(goalFor(settings) / daysInMonth(new Date()));
@@ -180,6 +181,7 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
   return (
     <div className="write-page">
       <div className="write-header">
+        {project && <Link className="crumb" to={`/projects/${project.id}`}>{project.name} ›</Link>}
         <input
           className="title-input"
           defaultValue={doc.title}

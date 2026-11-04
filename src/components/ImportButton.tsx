@@ -4,7 +4,12 @@ import { isDesktop } from '../lib/desktop';
 import { useDocCommands } from '../lib/useDocCommands';
 
 /** Opens a file picker, imports the file as a new document, credits its words to today, then opens it. */
-export function ImportButton({ className = 'btn', children }: { className?: string; children: ReactNode }) {
+export function ImportButton({ className = 'btn', projectId = null, children }: {
+  className?: string;
+  /** Import into this project. */
+  projectId?: string | null;
+  children: ReactNode;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const { importFromFile, importViaDialog } = useDocCommands();
   const [busy, setBusy] = useState(false);
@@ -21,7 +26,7 @@ export function ImportButton({ className = 'btn', children }: { className?: stri
     }
   };
 
-  const onClick = () => (isDesktop ? run(importViaDialog) : input.current?.click());
+  const onClick = () => (isDesktop ? run(() => importViaDialog(projectId)) : input.current?.click());
 
   return (
     <>
@@ -36,7 +41,7 @@ export function ImportButton({ className = 'btn', children }: { className?: stri
           hidden
           onChange={(e) => {
             const file = e.target.files?.[0];
-            if (file) run(() => importFromFile(file));
+            if (file) run(() => importFromFile(file, projectId));
           }}
         />
       )}
