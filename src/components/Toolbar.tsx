@@ -38,7 +38,11 @@ function Btn({ onClick, active, disabled, title, children }: {
 
 const Sep = () => <span className="tb-sep" aria-hidden="true" />;
 
-export function Toolbar({ editor, onNotice }: { editor: Editor; onNotice: (message: string) => void }) {
+export function Toolbar({ editor, onNotice, onFind }: {
+  editor: Editor;
+  onNotice: (message: string) => void;
+  onFind: () => void;
+}) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => {
@@ -92,6 +96,7 @@ export function Toolbar({ editor, onNotice }: { editor: Editor; onNotice: (messa
       <Btn title="Undo (Ctrl+Z)" onClick={() => chain().undo().run()} disabled={!s.canUndo}><Icon name="undo" /></Btn>
       <Btn title="Redo (Ctrl+Y)" onClick={() => chain().redo().run()} disabled={!s.canRedo}><Icon name="redo" /></Btn>
       <Btn title="Print" onClick={() => window.print()}><Icon name="print" /></Btn>
+      <Btn title="Find and replace (Ctrl+F)" onClick={onFind}><Icon name="search" /></Btn>
       <Sep />
       <select className="tb-select" value={s.block} onChange={(e) => setBlock(e.target.value)} aria-label="Text style">
         <option value="p">Normal text</option>

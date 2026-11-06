@@ -323,6 +323,20 @@ main { flex: 1; display: flex; flex-direction: column; }
 .tb-table-ops { display: inline-flex; gap: 4px; margin-left: 8px; }
 .tb-table-ops button { font-size: 12px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); cursor: pointer; }
 
+.find-bar {
+  position: relative; display: flex; flex-direction: column; gap: 6px; padding: 8px 48px 8px 16px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.find-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.find-input { width: 240px; max-width: 100%; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.find-input:focus { outline: none; border-color: var(--accent); }
+.find-count { min-width: 76px; font-size: 13px; color: var(--text-muted); white-space: nowrap; }
+.find-count.none { color: var(--text); }
+.find-option { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; font-size: 13px; cursor: pointer; }
+.find-close { position: absolute; top: 8px; right: 12px; }
+.find-match { background: rgba(169, 73, 214, 0.25); border-radius: 2px; }
+.find-current { background: var(--accent); color: #fff; }
+
 .notice { margin: 12px auto 0; padding: 8px 14px; border-radius: 8px; background: var(--hover); color: var(--text); font-size: 14px; }
 
 .paper-scroll { flex: 1; overflow: auto; padding: 32px 16px 64px; }
@@ -378,7 +392,8 @@ main { flex: 1; display: flex; flex-direction: column; }
 
 /* ---------- print: just the manuscript ---------- */
 @media print {
-  .topbar, .write-header, .toolbar, .status-bar, .notice, .banner { display: none !important; }
+  .topbar, .write-header, .toolbar, .find-bar, .status-bar, .notice, .banner { display: none !important; }
+  .find-match { background: none; color: inherit; }
   body, .paper-scroll { background: #fff; }
   .app:has(.write-page) { height: auto; overflow: visible; }
   .write-page { height: auto; }

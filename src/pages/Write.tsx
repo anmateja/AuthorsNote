@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
 import { Toolbar } from '../components/Toolbar';
+import { FindBar } from '../components/FindBar';
 import { EditorContextMenu } from '../components/EditorContextMenu';
 import { ExportMenu, exportToDisk } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
@@ -10,6 +11,7 @@ import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
 import { countWords, countWordsInNode } from '../lib/wordcount';
 import { CreditTracker, KeepCreditDelete } from '../lib/credit';
+import { FindReplace } from '../lib/findReplace';
 import { actions, getState, goalFor, registerFlusher, useAppState, type WritingDoc } from '../lib/store';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
 import { desktop, fileName, isDesktop } from '../lib/desktop';
@@ -71,6 +73,7 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
   const location = useLocation();
   const [notice, setNotice] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
   const [saved, setSaved] = useState(true);
+  const [findOpened, setFindOpened] = useState(0); // 0 is closed; goes up each time it's asked for
   const timer = useRef<number | undefined>(undefined);
   const editorRef = useRef<Editor | null>(null);
   const tracker = useRef<CreditTracker | null>(null);
@@ -94,6 +97,7 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
     extensions: [
       ...baseExtensions,
       KeepCreditDelete,
+      FindReplace,
       Placeholder.configure({ placeholder: 'Once upon a time…' }),
     ],
     content: doc.content,
@@ -133,6 +137,19 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
       if (timer.current !== undefined) flush();
     };
   }, [doc.id, flush]);
+
+  const openFind = useCallback(() => setFindOpened((n) => n + 1), []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        openFind();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [openFind]);
 
   // Desktop File menu: Save, Save As and Export act on this document.
   useEffect(() => {
@@ -204,7 +221,11 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         </div>
       </div>
 
-      {editor && <Toolbar editor={editor} onNotice={setNotice} />}
+      {editor && <Toolbar editor={editor} onNotice={setNotice} onFind={openFind} />}
+
+      {editor && findOpened > 0 && (
+        <FindBar editor={editor} opened={findOpened} onClose={() => setFindOpened(0)} onNotice={setNotice} />
+      )}
 
       {notice && <div className="notice" role="status">{notice}</div>}
 
