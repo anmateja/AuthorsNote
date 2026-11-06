@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -76,6 +76,83 @@ describe('Write page', () => {
     await waitFor(() => expect(JSON.stringify(getState().docs[id].content)).not.toContain('\u00a0'));
     await act2(() => screen.getByRole('button', { name: /^Fanfiction format/ }).click());
     expect(screen.getByRole('status')).toHaveTextContent('already in fanfiction format');
+  });
+
+  it('opens find with Ctrl+F or the toolbar, and closes with Esc', async () => {
+    const { editor } = await openDoc('Maya ran');
+    await waitFor(() => expect(editor.isFocused).toBe(true)); // it takes focus a moment after opening
+    expect(screen.queryByRole('search')).not.toBeInTheDocument();
+    await act2(() => { fireEvent.keyDown(window, { key: 'f', ctrlKey: true }); });
+    expect(screen.getByLabelText('Find')).toHaveFocus();
+    await act2(() => { fireEvent.keyDown(screen.getByLabelText('Find'), { key: 'Escape' }); });
+    expect(screen.queryByRole('search')).not.toBeInTheDocument();
+    expect(editor.view.dom.querySelector('.find-match')).toBeNull();
+    await act2(() => screen.getByRole('button', { name: /^Find and replace/ }).click());
+    expect(screen.getByRole('search')).toBeInTheDocument();
+  });
+
+  it('starts from the selected word', async () => {
+    const { editor } = await openDoc('Maya ran');
+    await act2(() => editor.commands.setTextSelection({ from: 1, to: 5 }));
+    await act2(() => { fireEvent.keyDown(window, { key: 'f', ctrlKey: true }); });
+    expect(screen.getByLabelText('Find')).toHaveValue('Maya');
+    expect(screen.getByText('1 of 1')).toBeInTheDocument();
+  });
+
+  it('counts matches, and Enter moves through them', async () => {
+    const { editor } = await openDoc('Maya and Maya');
+    await act2(() => editor.commands.setTextSelection(1));
+    await act2(() => { fireEvent.keyDown(window, { key: 'f', ctrlKey: true }); });
+    const find = screen.getByLabelText('Find');
+    await act2(() => { fireEvent.change(find, { target: { value: 'Maya' } }); });
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+    await act2(() => { fireEvent.keyDown(find, { key: 'Enter' }); });
+    expect(screen.getByText('2 of 2')).toBeInTheDocument();
+    await act2(() => { fireEvent.keyDown(find, { key: 'Enter', shiftKey: true }); });
+    expect(screen.getByText('1 of 2')).toBeInTheDocument();
+    await act2(() => { fireEvent.change(find, { target: { value: 'Zoe' } }); });
+    expect(screen.getByText('No matches')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replace all' })).toBeDisabled();
+  });
+
+  it('the options change what matches', async () => {
+    await openDoc('Al also AL');
+    await act2(() => { fireEvent.keyDown(window, { key: 'f', ctrlKey: true }); });
+    await act2(() => { fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'al' } }); });
+    expect(screen.getByText(/of 2$/)).toBeInTheDocument();
+    await act2(() => screen.getByLabelText('Whole words').click());
+    expect(screen.getByText(/of 3$/)).toBeInTheDocument();
+    await act2(() => screen.getByLabelText('Match case').click());
+    expect(screen.getByText(/of 1$/)).toBeInTheDocument();
+  });
+
+  it('Replace all renames, saves, and leaves today\'s count alone', async () => {
+    const { id, editor } = await openDoc('Maya ran and Maya sat');
+    await act2(() => { fireEvent.keyDown(window, { key: 'f', ctrlKey: true }); });
+    await act2(() => { fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Maya' } }); });
+    await act2(() => { fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'Mary Jane' } }); });
+    await act2(() => screen.getByRole('button', { name: 'Replace all' }).click());
+    expect(editor.getText()).toBe('Mary Jane ran and Mary Jane sat');
+    expect(screen.getByRole('status')).toHaveTextContent('Replaced 2 matches.');
+    expect(screen.getByLabelText('Find')).toHaveFocus();
+    expect(screen.getByText('No matches')).toBeInTheDocument();
+    expect(status()).toContain('7 words in document');
+    expect(status()).toContain('0 written today');
+    await waitFor(() => expect(getState().docs[id].wordCount).toBe(7));
+    expect(JSON.stringify(getState().docs[id].content)).toContain('Mary Jane');
+    expect(getState().daily[today()] ?? 0).toBe(0);
+  });
+
+  it('Enter in the Replace box replaces one match', async () => {
+    const { editor } = await openDoc('Maya and Maya');
+    await act2(() => editor.commands.setTextSelection(1));
+    await act2(() => { fireEvent.keyDown(window, { key: 'f', ctrlKey: true }); });
+    await act2(() => { fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Maya' } }); });
+    const replace = screen.getByLabelText('Replace with');
+    await act2(() => { fireEvent.change(replace, { target: { value: 'Zoe' } }); });
+    await act2(() => { fireEvent.keyDown(replace, { key: 'Enter' }); });
+    expect(editor.getText()).toBe('Zoe and Maya');
+    expect(screen.getByText('1 of 1')).toBeInTheDocument();
   });
 
   it('links back to its project', async () => {
