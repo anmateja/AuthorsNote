@@ -103,13 +103,6 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
     content: doc.content,
     autofocus: 'end',
     editorProps: { attributes: { class: 'prose', spellcheck: 'true' } },
-    onCreate: ({ editor: e }) => {
-      editorRef.current = e;
-      tracker.current = new CreditTracker(e.state);
-      // Content may be normalised on load; re-baseline so that isn't counted as writing.
-      actions.rebaseline(doc.id, tracker.current.words);
-      setLive({ words: tracker.current.words, pending: 0 });
-    },
     onTransaction: ({ editor: e, transaction }) => {
       const t = tracker.current;
       if (!t || !transaction.docChanged) return;
@@ -124,6 +117,17 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
       timer.current = window.setTimeout(flush, SAVE_DELAY_MS);
     },
   });
+
+  // Set up once the page has mounted, not in onCreate: in development React renders
+  // twice and discards one editor, whose onCreate would update a page that never mounted.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    editorRef.current = editor;
+    tracker.current = new CreditTracker(editor.state);
+    // Content may be normalised on load; re-baseline so that isn't counted as writing.
+    actions.rebaseline(doc.id, tracker.current.words);
+    setLive({ words: tracker.current.words, pending: 0 });
+  }, [editor, doc.id]);
 
   // Lets the desktop app save this editor before the window closes.
   useEffect(() => registerFlusher(() => { if (timer.current !== undefined) flush(); }), [flush]);
