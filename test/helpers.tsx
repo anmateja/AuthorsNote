@@ -11,6 +11,7 @@ export async function resetStore() {
   for (const id of Object.keys(getState().docs)) await actions.deleteDoc(id);
   actions.applyMetrics({}, {});
   for (const f of getState().settings.customFormats) actions.deleteCustomFormat(f.id);
+  actions.setChatTipHidden(false);
 }
 
 /** Renders inside a router, at the given URL. */

@@ -165,6 +165,13 @@ describe('settings', () => {
     });
   });
 
+  it("remembers \"Don't show this again\" on the text message tip", async () => {
+    expect(store.getState().settings.chatTipHidden).toBe(false);
+    store.actions.setChatTipHidden(true);
+    await startApp();
+    expect(store.getState().settings.chatTipHidden).toBe(true);
+  });
+
   it('applyMetrics replaces counts and goals', () => {
     store.actions.applyMetrics({ '2026-11-01': 7 }, { '2026-11': 9 });
     expect(store.getState().daily).toEqual({ '2026-11-01': 7 });

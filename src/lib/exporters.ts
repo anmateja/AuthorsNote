@@ -7,6 +7,7 @@ import {
 import JSZip from 'jszip';
 import { jsonToHTML } from './extensions';
 import { firstFont } from './fonts';
+import { AO3_WORK_SKIN, chatFromJSON, messageLine } from './chat';
 import { paragraphLayout, resolveFormat, type FormatSpec } from './docFormats';
 import { jsonToPlainText } from './wordcount';
 import type { WritingDoc } from './store';
@@ -49,7 +50,7 @@ export function toBlob(doc: WritingDoc, format: ExportFormat): Promise<Blob> | B
     case 'odt': return toOdt(doc);
     case 'html': return new Blob([toHtmlFile(doc)], { type: 'text/html;charset=utf-8' });
     case 'md': return new Blob([toMarkdown(doc.content)], { type: 'text/markdown;charset=utf-8' });
-    case 'txt': return new Blob([jsonToPlainText(doc.content).replace(/\n{3,}/g, '\n\n')], { type: 'text/plain;charset=utf-8' });
+    case 'txt': return new Blob([toPlainText(doc.content).replace(/\n{3,}/g, '\n\n')], { type: 'text/plain;charset=utf-8' });
   }
 }
 
@@ -182,6 +183,22 @@ function docxBlocks(nodes: JSONContent[] = [], ctx: DocxCtx, para: Partial<IPara
       case 'horizontalRule':
         out.push(new Paragraph({ border: { bottom: { style: BorderStyle.SINGLE, size: 6, color: 'auto', space: 1 } } }));
         break;
+      case 'chat': {
+        // Plain labelled lines, set in from the margin: "Mara: hi (9:41 PM)".
+        const indent = { left: 720 };
+        if (n.attrs?.title) out.push(new Paragraph({ indent, children: [new TextRun({ text: n.attrs.title, bold: true })] }));
+        for (const m of n.content ?? []) {
+          out.push(new Paragraph({
+            indent,
+            children: [
+              ...(m.attrs?.sender ? [new TextRun({ text: `${m.attrs.sender}: `, bold: true })] : []),
+              ...docxRuns(m.content),
+              ...(m.attrs?.time ? [new TextRun({ text: ` (${m.attrs.time})`, italics: true })] : []),
+            ],
+          }));
+        }
+        break;
+      }
       case 'bulletList':
       case 'orderedList':
         out.push(...docxList(n, ctx, 0));
@@ -344,6 +361,17 @@ class OdtWriter {
         }
         case 'horizontalRule':
           return `<text:p text:style-name="${this.paraStyle('Standard', undefined, 'hr')}"/>`;
+        case 'chat': {
+          // Plain labelled lines, set in from the margin: "Mara: hi (9:41 PM)".
+          const bold = this.textStyle({ bold: true });
+          const italic = this.textStyle({ italic: true });
+          const title = n.attrs?.title ? `<text:p text:style-name="Quotations"><text:span text:style-name="${bold}">${odfText(n.attrs.title)}</text:span></text:p>` : '';
+          return title + (n.content ?? []).map((m) => {
+            const sender = m.attrs?.sender ? `<text:span text:style-name="${bold}">${odfText(`${m.attrs.sender}: `)}</text:span>` : '';
+            const time = m.attrs?.time ? `<text:span text:style-name="${italic}">${odfText(` (${m.attrs.time})`)}</text:span>` : '';
+            return `<text:p text:style-name="Quotations">${sender}${this.inline(m.content)}${time}</text:p>`;
+          }).join('');
+        }
         case 'bulletList':
         case 'orderedList':
           return this.list(n);
@@ -470,10 +498,12 @@ function toHtmlFile(doc: WritingDoc): string {
   const title = xmlEscape(doc.title);
   const format = htmlFormatCss(resolveFormat(doc.content));
   const unindented = format ? "body>p:is([style*='text-align: center'],[style*='text-align: right']){text-indent:0}" : '';
+  // The AO3 work skin's rules, so a saved web page shows chats as they'll look on AO3.
+  const chats = JSON.stringify(doc.content).includes('"type":"chat"') ? `\n${AO3_WORK_SKIN}` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title>
 <style>body{max-width:42rem;margin:3rem auto;padding:0 1rem;font:12pt/1.6 "Times New Roman",serif;color:#111}
-table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}blockquote{margin-left:2em;font-style:italic}${format}${unindented}</style>
+table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}blockquote{margin-left:2em;font-style:italic}${format}${unindented}${chats}</style>
 </head><body>
 ${jsonToHTML(doc.content)}
 </body></html>`;
@@ -504,6 +534,13 @@ function mdBlocks(nodes: JSONContent[] = [], indent = ''): string[] {
       case 'blockquote': out.push(mdBlocks(n.content).map((b) => b.split('\n').map((l) => `${indent}> ${l}`).join('\n')).join(`\n${indent}>\n`)); break;
       case 'codeBlock': out.push(`${indent}\`\`\`${n.attrs?.language ?? ''}\n${jsonToPlainText(n).replace(/\n$/, '')}\n${indent}\`\`\``); break;
       case 'horizontalRule': out.push(`${indent}---`); break;
+      case 'chat': {
+        const title = n.attrs?.title ? [`${indent}**${n.attrs.title}**`] : [];
+        const lines = (n.content ?? []).map((m) =>
+          `${indent}${m.attrs?.sender ? `**${m.attrs.sender}:** ` : ''}${mdInline(m.content)}${m.attrs?.time ? ` *(${m.attrs.time})*` : ''}`);
+        out.push(...title, ...lines);
+        break;
+      }
       case 'bulletList':
       case 'orderedList': {
         const lines = (n.content ?? []).map((item, i) => {
@@ -527,6 +564,15 @@ function mdBlocks(nodes: JSONContent[] = [], indent = ''): string[] {
     }
   }
   return out;
+}
+
+/** Plain text, with chat messages as "Name: message (time)" lines. */
+function toPlainText(doc: JSONContent): string {
+  return (doc.content ?? []).map((n) => {
+    if (n.type !== 'chat') return jsonToPlainText(n);
+    const chat = chatFromJSON(n);
+    return [chat.title, ...chat.messages.map(messageLine)].filter(Boolean).join('\n') + '\n';
+  }).join('');
 }
 
 function toMarkdown(doc: JSONContent): string {

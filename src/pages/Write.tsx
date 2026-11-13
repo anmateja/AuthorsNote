@@ -4,6 +4,9 @@ import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/r
 import { Placeholder } from '@tiptap/extensions';
 import { Toolbar } from '../components/Toolbar';
 import { FindBar } from '../components/FindBar';
+import { ChatDialog } from '../components/ChatDialog';
+import { ChatTip } from '../components/ChatTip';
+import { CHAT_EDIT_EVENT, chatRequest, deleteChat, editRequest, saveChat, type ChatRequest } from '../lib/chat';
 import { EditorContextMenu } from '../components/EditorContextMenu';
 import { ExportMenu, exportToDisk } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
@@ -144,6 +147,30 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
 
   const openFind = useCallback(() => setFindOpened((n) => n + 1), []);
 
+  // The text message form, when it's open, and what it's for.
+  const [chatForm, setChatForm] = useState<ChatRequest | null>(null);
+  const openChat = useCallback(() => { if (editor) setChatForm(chatRequest(editor)); }, [editor]);
+  const closeChat = useCallback(() => { setChatForm(null); editor?.commands.focus(); }, [editor]);
+
+  // The typing tip shows each time the cursor goes into a chat, until the writer
+  // ticks "Don't show this again". Closing it hides it until the next time.
+  const inChat = useEditorState({ editor, selector: ({ editor: e }) => !!e && e.isActive('chat') });
+  const [showChatTip, setShowChatTip] = useState(false);
+  useEffect(() => {
+    setShowChatTip(!!inChat && !getState().settings.chatTipHidden);
+  }, [inChat]);
+
+  // Clicking a chat's sender, time or title opens the form for it. The event
+  // bubbles up from the editor to the page, which exists before the editor does.
+  const paper = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = paper.current;
+    if (!editor || !el) return;
+    const onEdit = (e: Event) => setChatForm(editRequest(editor, (e as CustomEvent<number>).detail));
+    el.addEventListener(CHAT_EDIT_EVENT, onEdit);
+    return () => el.removeEventListener(CHAT_EDIT_EVENT, onEdit);
+  }, [editor]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
@@ -225,7 +252,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         </div>
       </div>
 
-      {editor && <Toolbar editor={editor} onNotice={setNotice} onFind={openFind} />}
+      {editor && <Toolbar editor={editor} onNotice={setNotice} onFind={openFind} onChat={openChat} />}
 
       {editor && findOpened > 0 && (
         <FindBar editor={editor} opened={findOpened} onClose={() => setFindOpened(0)} onNotice={setNotice} />
@@ -233,8 +260,33 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
 
       {notice && <div className="notice" role="status">{notice}</div>}
 
+      {editor && showChatTip && !chatForm && (
+        <ChatTip
+          hidden={settings.chatTipHidden}
+          onHiddenChange={actions.setChatTipHidden}
+          onClose={() => { setShowChatTip(false); editor.commands.focus(); }}
+        />
+      )}
+
+      {editor && chatForm && (
+        <ChatDialog
+          initial={chatForm.initial}
+          editing={chatForm.target.kind === 'edit'}
+          onClose={closeChat}
+          onSave={(chat) => {
+            saveChat(editor, chatForm, chat);
+            setChatForm(null);
+          }}
+          onDelete={() => {
+            if (chatForm.target.kind === 'edit') deleteChat(editor, chatForm.target.pos);
+            setChatForm(null);
+            setNotice('Deleted the chat. Press Ctrl+Z to undo.');
+          }}
+        />
+      )}
+
       <div className="paper-scroll">
-        <div className="paper">
+        <div className="paper" ref={paper}>
           <EditorContextMenu editor={editor}>
             <EditorContent editor={editor} />
           </EditorContextMenu>

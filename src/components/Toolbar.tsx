@@ -28,10 +28,12 @@ function Btn({ onClick, active, disabled, title, children }: {
 
 const Sep = () => <span className="tb-sep" aria-hidden="true" />;
 
-export function Toolbar({ editor, onNotice, onFind }: {
+export function Toolbar({ editor, onNotice, onFind, onChat }: {
   editor: Editor;
   onNotice: (message: string) => void;
   onFind: () => void;
+  /** Opens the text message form. */
+  onChat: () => void;
 }) {
   const s = useEditorState({
     editor,
@@ -59,6 +61,7 @@ export function Toolbar({ editor, onNotice, onFind }: {
         orderedList: e.isActive('orderedList'),
         blockquote: e.isActive('blockquote'),
         inTable: e.isActive('table'),
+        inChat: e.isActive('chat'),
         format: resolveFormat(e.state.doc),
         canUndo: e.can().undo(),
         canRedo: e.can().redo(),
@@ -146,6 +149,7 @@ export function Toolbar({ editor, onNotice, onFind }: {
       <Btn title="Quote" active={s.blockquote} onClick={() => chain().toggleBlockquote().run()}><Icon name="quote" /></Btn>
       <Btn title="Divider / scene break" onClick={() => chain().setHorizontalRule().run()}><Icon name="hr" /></Btn>
       <Btn title="Insert table" onClick={() => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}><Icon name="table" /></Btn>
+      <Btn title={s.inChat ? 'Edit text messages' : 'Text messages: a phone conversation'} active={s.inChat} onClick={onChat}><Icon name="chat" /></Btn>
       {s.inTable && (
         <span className="tb-table-ops">
           <button type="button" onClick={() => chain().addRowAfter().run()}>+ Row</button>
