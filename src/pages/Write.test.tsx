@@ -178,6 +178,162 @@ describe('Write page', () => {
     expect(screen.getByRole('menuitemradio', { name: /^AO3 style/ })).toHaveAttribute('aria-checked', 'true');
   });
 
+  describe('text messages', () => {
+    const chatButton = () => screen.getByRole('button', { name: /^(Text messages|Edit text messages)/ });
+    const type = (label: string, value: string) => act2(() => { fireEvent.change(screen.getByLabelText(label), { target: { value } }); });
+
+    it('inserts a conversation from the toolbar, and counts its words', async () => {
+      const { id, editor } = await openDoc('Her phone buzzed.');
+      await act2(() => editor.commands.setTextSelection(5));
+      await act2(() => chatButton().click());
+      const dialog = screen.getByRole('dialog', { name: 'Text messages' });
+      expect(within(dialog).getByRole('button', { name: 'Insert' })).toBeDisabled(); // nothing to insert yet
+      await type('Shown at the top (optional)', 'Reiya');
+      await type('Sender of message 1', 'Reiya');
+      await type('Message 1', 'are you coming back?');
+      await type('Time of message 1', '11:52 PM');
+      await act2(() => within(dialog).getByRole('button', { name: /Add message/ }).click());
+      await waitFor(() => expect(screen.getByLabelText('Message 2')).toHaveFocus());
+      await type('Sender of message 2', 'Mara');
+      await type('Message 2', 'no');
+      await act2(() => { fireEvent.change(within(dialog).getByLabelText(/Whose phone/), { target: { value: 'Mara' } }); });
+      await act2(() => within(dialog).getByRole('button', { name: 'Insert' }).click());
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      const chat = editor.view.dom.querySelector('.chat')!;
+      expect(chat.querySelector('.chat-title')).toHaveTextContent('Reiya');
+      expect([...chat.querySelectorAll('.chat-msg')].map((m) => m.className)).toEqual(['chat-msg chat-received', 'chat-msg chat-sent']);
+      expect(status()).toContain('8 words in document'); // Her phone buzzed + are you coming back + no
+      expect(status()).toContain('5 written today');
+      await waitFor(() => expect(JSON.stringify(getState().docs[id].content)).toContain('"type":"chat"'));
+      expect(chatButton()).toHaveAttribute('aria-pressed', 'true'); // the cursor is in the chat now
+    });
+
+    it('turns selected "Name: text" lines into a chat', async () => {
+      const { editor } = await openDoc();
+      await act2(() => { editor.commands.setContent('<p>Reiya: hi</p><p>Mara: hey</p>', { emitUpdate: true }); });
+      await act2(() => editor.commands.selectAll());
+      await act2(() => chatButton().click());
+      expect(screen.getByLabelText('Sender of message 1')).toHaveValue('Reiya');
+      expect(screen.getByLabelText('Message 2')).toHaveValue('hey');
+      await act2(() => screen.getByRole('button', { name: 'Insert' }).click());
+      expect(editor.getJSON().content!.map((n) => n.type)).toEqual(['chat', 'paragraph']);
+      expect(status()).toContain('2 words in document');
+    });
+
+    it('clicking a name opens the chat to edit, and Delete removes it', async () => {
+      const { editor } = await openDoc('Words');
+      await act2(() => editor.commands.setTextSelection(6));
+      await act2(() => chatButton().click());
+      await type('Sender of message 1', 'Reiya');
+      await type('Message 1', 'hello');
+      await act2(() => screen.getByRole('button', { name: 'Insert' }).click());
+
+      await act2(() => { fireEvent.mouseDown(editor.view.dom.querySelector('.chat-sender')!); });
+      const dialog = screen.getByRole('dialog', { name: 'Edit text messages' });
+      expect(screen.getByLabelText('Message 1')).toHaveValue('hello');
+      await type('Message 1', 'goodbye');
+      await act2(() => within(dialog).getByRole('button', { name: 'Save' }).click());
+      expect(editor.view.dom.querySelector('.chat-text')).toHaveTextContent('goodbye');
+
+      await act2(() => { fireEvent.mouseDown(editor.view.dom.querySelector('.chat-sender')!); });
+      await act2(() => screen.getByRole('button', { name: 'Delete chat' }).click());
+      expect(editor.view.dom.querySelector('.chat')).toBeNull();
+      expect(screen.getByRole('status')).toHaveTextContent('Deleted the chat. Press Ctrl+Z to undo.');
+    });
+
+    it('Cancel and Esc change nothing', async () => {
+      const { editor } = await openDoc('Words');
+      const before = editor.getHTML();
+      await act2(() => chatButton().click());
+      await type('Message 1', 'never mind');
+      await act2(() => screen.getByRole('button', { name: 'Cancel' }).click());
+      await act2(() => chatButton().click());
+      await act2(() => { fireEvent.keyDown(document, { key: 'Escape' }); });
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(editor.getHTML()).toBe(before);
+    });
+
+    describe('the typing tip', () => {
+      const chatHtml = '<p>Before</p><div class="chat"><div class="chat-messages">'
+        + '<p class="chat-msg chat-received"><span class="chat-sender">Reiya</span><span class="chat-text">hi</span></p>'
+        + '</div></div><p>After</p>';
+      const tip = () => screen.queryByRole('note', { name: 'Tip: typing in text messages' });
+      const open = async () => {
+        const { editor } = await openDoc();
+        await act2(() => { editor.commands.setContent(chatHtml); });
+        return editor;
+      };
+      const intoChat = (editor: Editor) => act2(() => editor.commands.setTextSelection(10)); // inside "hi"
+      const outOfChat = (editor: Editor) => act2(() => editor.commands.setTextSelection(3)); // inside "Before"
+
+      it('shows while the cursor is in a chat', async () => {
+        const editor = await open();
+        await outOfChat(editor);
+        expect(tip()).toBeNull();
+        await intoChat(editor);
+        expect(tip()).toHaveTextContent('Enter starts a new message from the same person.');
+        expect(tip()).toHaveTextContent('Shift+Enter starts a new line in the same message.');
+        expect(tip()).toHaveTextContent('Enter on an empty last message leaves the chat.');
+        await outOfChat(editor);
+        expect(tip()).toBeNull();
+      });
+
+      it('closing it hides it until the next time the cursor goes into a chat', async () => {
+        const editor = await open();
+        await intoChat(editor);
+        await act2(() => screen.getByRole('button', { name: 'Close tip' }).click());
+        expect(tip()).toBeNull();
+        await act2(() => editor.commands.setTextSelection(11)); // still in the chat
+        expect(tip()).toBeNull();
+        await outOfChat(editor);
+        await intoChat(editor);
+        expect(tip()).not.toBeNull();
+        expect(getState().settings.chatTipHidden).toBe(false);
+      });
+
+      it("\"Don't show this again\" is remembered, and can be unticked", async () => {
+        const editor = await open();
+        await intoChat(editor);
+        await act2(() => screen.getByLabelText("Don't show this again").click());
+        expect(getState().settings.chatTipHidden).toBe(true);
+        expect(tip()).not.toBeNull(); // it stays until closed or left
+        await act2(() => screen.getByLabelText("Don't show this again").click());
+        expect(getState().settings.chatTipHidden).toBe(false);
+        await act2(() => screen.getByLabelText("Don't show this again").click());
+        await outOfChat(editor);
+        await intoChat(editor);
+        expect(tip()).toBeNull();
+
+        cleanup();
+        const reopened = await open();
+        await intoChat(reopened);
+        expect(tip()).toBeNull();
+        actions.setChatTipHidden(false);
+      });
+
+      it('makes way for the chat form', async () => {
+        const editor = await open();
+        await intoChat(editor);
+        await act2(() => chatButton().click());
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(tip()).toBeNull();
+        await act2(() => screen.getByRole('button', { name: 'Cancel' }).click());
+        expect(tip()).not.toBeNull();
+      });
+    });
+
+    it('copies the AO3 work skin CSS', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      await openDoc('Words');
+      await act2(() => chatButton().click());
+      await act(async () => { screen.getByRole('button', { name: 'Copy AO3 work skin CSS' }).click(); });
+      expect(writeText).toHaveBeenCalledWith(expect.stringContaining('.chat-sent .chat-text'));
+      expect(screen.getByText(/paste it into a new work skin/)).toBeInTheDocument();
+    });
+  });
+
   it('lists saved custom formats in the Format menu', async () => {
     actions.saveCustomFormat({
       id: 'f1', name: 'Wide', indentIn: 1, lineSpacing: 2, spaceBetweenPt: 0,
@@ -252,6 +408,7 @@ describe('Write page', () => {
 
   it('Replace all renames, saves, and leaves today\'s count alone', async () => {
     const { id, editor } = await openDoc('Maya ran and Maya sat');
+    await waitFor(() => expect(editor.isFocused).toBe(true)); // it takes focus a moment after opening
     await act2(() => { fireEvent.keyDown(window, { key: 'f', ctrlKey: true }); });
     await act2(() => { fireEvent.change(screen.getByLabelText('Find'), { target: { value: 'Maya' } }); });
     await act2(() => { fireEvent.change(screen.getByLabelText('Replace with'), { target: { value: 'Mary Jane' } }); });

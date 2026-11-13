@@ -140,6 +140,57 @@ describe('document formats in exports', () => {
   });
 });
 
+describe('text message conversations in exports', () => {
+  const chatHtml = '<p>Before.</p><div class="chat"><p class="chat-title">Reiya</p><div class="chat-messages">'
+    + '<p class="chat-msg chat-received"><span class="chat-sender">Reiya</span><span class="chat-text">are you <em>there</em>?</span><span class="chat-time">11:52 PM</span></p>'
+    + '<p class="chat-msg chat-sent"><span class="chat-sender">Mara</span><span class="chat-text">yes</span></p>'
+    + '</div></div><p>After.</p>';
+  const chatDoc: WritingDoc = { ...doc, content: htmlToJSON(chatHtml) };
+  const text = async (format: ExportFormat) => (await toBlob(chatDoc, format)).text();
+  const unzip = async (format: 'docx' | 'odt', name: string) =>
+    (await JSZip.loadAsync(await (await toBlob(chatDoc, format)).arrayBuffer())).file(name)!.async('string');
+
+  it('read in as a chat', () => {
+    expect(chatDoc.content.content!.map((n) => n.type)).toEqual(['paragraph', 'chat', 'paragraph']);
+  });
+
+  it('.txt: "Name: message (time)" lines', async () => {
+    expect(await text('txt')).toBe('Before.\nReiya\nReiya: are you there? (11:52 PM)\nMara: yes\nAfter.\n');
+  });
+
+  it('.md: bold names, and formatting kept', async () => {
+    const md = await text('md');
+    expect(md).toContain('**Reiya**\n\n**Reiya:** are you *there*? *(11:52 PM)*\n\n**Mara:** yes');
+  });
+
+  it('.docx: labelled lines, set in from the margin', async () => {
+    const xml = await unzip('docx', 'word/document.xml');
+    const plain = xml.replace(/<[^>]+>/g, '');
+    expect(plain).toContain('Reiya: are you there? (11:52 PM)');
+    expect(plain).toContain('Mara: yes');
+    expect(xml.split('w:left="720"').length - 1).toBe(3); // title and two messages
+  });
+
+  it('.odt: labelled lines', async () => {
+    const xml = await unzip('odt', 'content.xml');
+    expect(xml.replace(/<text:s\/>/g, ' ').replace(/<[^>]+>/g, '')).toContain('Reiya: are you there? (11:52 PM)Mara: yes'); // <text:s/> is a space
+    expect(new DOMParser().parseFromString(xml, 'application/xml').querySelector('parsererror')).toBeNull();
+  });
+
+  it('.html: the chat classes, styled like the AO3 work skin, and read back in as a chat', async () => {
+    const html = await text('html');
+    expect(html).toContain('<p class="chat-msg chat-sent"><span class="chat-sender">Mara');
+    expect(html).toContain('.chat-sent .chat-text { background: #a949d6;');
+    const back = await importFile(new File([html], 'Test.html'));
+    expect(back.content.content!.map((n) => n.type)).toEqual(['paragraph', 'chat', 'paragraph']);
+    expect(back.wordCount).toBe(6);
+  });
+
+  it('.html without a chat has no chat styles', async () => {
+    expect(await (await toBlob(doc, 'html')).text()).not.toContain('.chat-sent');
+  });
+});
+
 describe('.odt files', () => {
   it('put the mimetype first and uncompressed, as the format requires', async () => {
     const zip = await JSZip.loadAsync(await (await toBlob(doc, 'odt')).arrayBuffer());

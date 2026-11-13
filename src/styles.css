@@ -477,3 +477,55 @@ main { flex: 1; display: flex; flex-direction: column; }
 @media (max-width: 720px) {
   .custom-format-body { grid-template-columns: 1fr; }
 }
+
+/*
+ * Text message conversations (chat.ts). AO3_WORK_SKIN in chat.ts styles the
+ * same classes for posting; these use the app's own colours.
+ */
+.prose .chat {
+  max-width: 26em; margin: 1.2em auto; padding: 0.75em 0.9em; border: 1px solid var(--border); border-radius: 1.2em;
+  background: var(--surface-2); font-family: system-ui, 'Segoe UI', Helvetica, Arial, sans-serif; font-size: 0.92em; line-height: 1.35;
+}
+.prose .chat-title { margin: 0 0 0.6em; text-align: center; font-size: 0.85em; font-weight: 700; color: var(--text-muted); }
+.prose .chat-messages { margin: 0; }
+.prose .chat-msg { margin: 0.25em 0; text-align: left; text-indent: 0; line-height: 1.35; }
+.prose .chat-sent { text-align: right; }
+.prose .chat-sender { display: block; margin: 0.4em 0.9em 0.1em; font-size: 0.75em; color: var(--text-muted); }
+.prose .chat-sent .chat-sender { display: none; }
+.prose .chat-text {
+  display: inline-block; min-width: 2em; max-width: 78%; padding: 0.45em 0.8em; border-radius: 1.1em;
+  background: var(--surface); border: 1px solid var(--border); color: var(--text); text-align: left; white-space: pre-wrap;
+}
+.prose .chat-sent .chat-text { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.prose .chat-time { display: block; margin: 0.1em 0.9em 0; font-size: 0.7em; color: var(--text-muted); }
+.prose .chat-hide { display: none; }
+.prose :is(.chat-sender, .chat-time, .chat-title) { cursor: pointer; user-select: none; }
+.prose :is(.chat-sender, .chat-time, .chat-title):hover { text-decoration: underline; }
+
+.chat-form { width: min(680px, 100%); }
+.chat-rows { list-style: none; margin: 16px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.chat-row { padding: 10px 12px; border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: 8px; }
+.chat-row.sent { border-left-color: var(--accent); }
+.chat-row textarea {
+  width: 100%; margin-top: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface-2); resize: vertical; box-sizing: border-box;
+}
+.chat-time-field { flex: 0 1 140px; }
+.chat-row-actions { display: flex; align-items: flex-end; gap: 2px; }
+.chat-row-actions .icon-btn:disabled { opacity: .35; cursor: default; }
+.chat-skin { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.chat-delete { margin-right: auto; }
+
+/* The tip about typing in text messages, in the corner above the status bar. */
+.chat-tip {
+  position: fixed; right: 24px; bottom: 52px; z-index: 40; width: min(320px, calc(100vw - 32px));
+  padding: 12px 14px; font-size: 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18); border-color: var(--accent);
+}
+.chat-tip-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.chat-tip h2 { margin: 0; font-size: 14px; font-weight: 700; color: var(--accent-text); }
+.chat-tip ul { margin: 8px 0 10px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.chat-tip kbd {
+  padding: 0 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px;
+  background: var(--surface-2); font: inherit; font-size: 12px;
+}
+@media print { .chat-tip { display: none; } }

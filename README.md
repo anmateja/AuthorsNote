@@ -95,7 +95,7 @@ What's different on the desktop:
 
 - **Home** (`/`): today, this week and this month at a glance, a words-per-day chart for the week (Chart/Table toggle), and links to continue your last file, start a new one, import, export and view metrics. Also lists all your documents.
 - **Metrics** (`/metrics`): words per day for the month, with a week view and arrows to page back and forth. Shows total words since a chosen date (defaults to the 1st), the monthly goal (defaults to 50,000), words left, the daily pace you need, best day, streak and average.
-- **Write** (`/write/:id`): the editor. It has undo/redo, text styles and headings, fonts and sizes, bold/italic/underline/strikethrough, text color, highlights, links, alignment, lists, quotes, scene breaks, tables and print. The status bar shows the document's word count and today's words. While text is selected, it shows how many words are selected instead ("4 of 1,340 words selected"). The *Format* menu on the toolbar sets the document's layout. *Fanfic format* has no indents and exactly one blank line between paragraphs. *Manuscript format* is the standard for submissions: half-inch first-line indents, double spacing and no blank lines. *Book format* looks like a printed novel: small indents and 1.5 line spacing, with no indent on the first paragraph or after a heading or scene break. Choosing a format removes indents typed as spaces and adds or removes blank lines only where needed, as one undoable step that doesn't change your word count. The format is saved with the document, and Word, OpenDocument and web page exports keep the indents and spacing. *Create custom format…* at the bottom of the menu makes your own, with a name, font and size, first-line indent, line spacing, space between paragraphs, whether to keep a blank line between paragraphs, and whether to leave the paragraph after a heading or scene break unindented. A preview shows the result as you go. Saved formats appear in the Format menu and can be edited or deleted under *Settings › Custom formats*. A document keeps its own copy of the custom format it was given, so it looks the same on another computer and after the saved format changes; choose the format again to update it. Centred and right-aligned paragraphs, like a # scene break, are never indented. Headings, lists, quotes, tables and code blocks are left alone. *Find and replace* (Ctrl+F or the toolbar) highlights every match, with options for whole words and matching case. Whole words is on by default, so renaming Al doesn't change "Also". Replacements keep the original text's formatting, and don't change today's word count. Replace all is one undoable step. A match can't span two paragraphs.
+- **Write** (`/write/:id`): the editor. It has undo/redo, text styles and headings, fonts and sizes, bold/italic/underline/strikethrough, text color, highlights, links, alignment, lists, quotes, scene breaks, tables and print. The status bar shows the document's word count and today's words. While text is selected, it shows how many words are selected instead ("4 of 1,340 words selected"). The *Format* menu on the toolbar sets the document's layout. *Fanfic format* has no indents and exactly one blank line between paragraphs. *Manuscript format* is the standard for submissions: half-inch first-line indents, double spacing and no blank lines. *Book format* looks like a printed novel: small indents and 1.5 line spacing, with no indent on the first paragraph or after a heading or scene break. Choosing a format removes indents typed as spaces and adds or removes blank lines only where needed, as one undoable step that doesn't change your word count. The format is saved with the document, and Word, OpenDocument and web page exports keep the indents and spacing. *Create custom format…* at the bottom of the menu makes your own, with a name, font and size, first-line indent, line spacing, space between paragraphs, whether to keep a blank line between paragraphs, and whether to leave the paragraph after a heading or scene break unindented. A preview shows the result as you go. Saved formats appear in the Format menu and can be edited or deleted under *Settings › Custom formats*. A document keeps its own copy of the custom format it was given, so it looks the same on another computer and after the saved format changes; choose the format again to update it. Centred and right-aligned paragraphs, like a # scene break, are never indented. Headings, lists, quotes, tables and code blocks are left alone. *Find and replace* (Ctrl+F or the toolbar) highlights every match, with options for whole words and matching case. Whole words is on by default, so renaming Al doesn't change "Also". Replacements keep the original text's formatting, and don't change today's word count. Replace all is one undoable step. A match can't span two paragraphs. The *Text messages* button on the toolbar adds a phone-style conversation; see [Text message conversations](#text-message-conversations).
 - **Settings** (`/settings`): Light or Dark theme (until you choose, it follows the system setting), the default save folder (desktop), updates (desktop), data export/import and the week start day.
 
 The brand colour is purple `#a949d6`, defined as `--accent` in `src/styles.css`; small purple text uses the readability-adjusted `--accent-text`. Charts and progress bars use the same purple (`--series-1`).
@@ -124,6 +124,42 @@ localStorage.
 the logs of its documents, so moving a document moves its history. Words written before this feature existed
 have no per-document record, so they appear in the overall counts but in no project. A project's day never shows
 below zero, so project figures can add up to slightly more than the overall total on a day with heavy deletions.
+
+## Text message conversations
+
+The *Text messages* button on the toolbar opens a form for a phone-style chat: an optional name for the top (a contact or group), whose phone it is (their messages sit on the right in purple bubbles), and the messages, each with a sender and an optional time. Messages can be added, removed and moved up or down.
+
+- **From text you've written:** select lines like `Reiya: are you there?` first. The form starts with one message per line, and `Name:` becomes the sender. The whole paragraphs are replaced by the chat.
+- **Typing in a chat:** type straight into a bubble. Enter starts a new message from the same person, Shift+Enter starts a new line in the same message, and Enter on an empty last message leaves the chat. Home and End go to the start and end of a message, and the up and down arrows move from one message to the next. A tip in the corner explains this whenever the cursor goes into a chat; close it, or tick *Don't show this again* to stop it appearing.
+- **Editing:** click a name, a time or the chat's title, or use the toolbar button with the cursor in the chat. *Delete chat* removes it. Every change is one undo step.
+- **Word count:** messages count towards your words. Names, times and titles don't. Turning `Name: text` lines into a chat lowers the document's word count by one per name, but never takes words off today's count, since those names were counted when you typed them. Messages you add or change in the same step count in full.
+- **Find and replace** and spellcheck work inside messages. Find and replace doesn't change senders' names, which are edited in the form.
+- **Exports:** web pages keep the chat as HTML with class names and include the styling below. Word, OpenDocument, Markdown and plain text show each message as a labelled line, like `Reiya: are you there? (11:52 PM)`.
+
+### Posting chats on AO3
+
+AO3 removes inline styles from chapter text, so the chat's look comes from a work skin. Set one up once:
+
+1. In the form, click *Copy AO3 work skin CSS* (or copy it from below).
+2. On AO3, go to *Skins › My Work Skins › Create Work Skin*, give it a name, paste the CSS, and submit.
+3. When posting, choose that skin under *Select Work Skin*, and paste the chapter's HTML into AO3's HTML editor: export the document as a web page, open the file in a text editor, and copy everything between `<body>` and `</body>`.
+
+Readers who turn off creator styles see each message as `Name: message (time)`.
+
+```css
+/* Text message conversations, from AuthorsNote */
+.chat { max-width: 26em; margin: 1.5em auto; padding: 0.75em 0.9em; border: 1px solid #d9d9de; border-radius: 1.2em; background: #f7f7f9; font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 0.95em; line-height: 1.35; }
+.chat-title { margin: 0 0 0.6em; text-align: center; font-size: 0.85em; font-weight: bold; color: #666; }
+.chat-messages { margin: 0; }
+.chat-msg { margin: 0.25em 0; text-align: left; text-indent: 0; }
+.chat-sent { text-align: right; }
+.chat-sender { display: block; margin: 0.4em 0.9em 0.1em; font-size: 0.75em; color: #777; }
+.chat-sent .chat-sender { display: none; }
+.chat-text { display: inline-block; max-width: 78%; padding: 0.45em 0.8em; border-radius: 1.1em; background: #e6e6eb; color: #111; text-align: left; }
+.chat-sent .chat-text { background: #a949d6; color: #fff; }
+.chat-time { display: block; margin: 0.1em 0.9em 0; font-size: 0.7em; color: #888; }
+.chat-hide { display: none; }
+```
 
 ## How word counting works
 

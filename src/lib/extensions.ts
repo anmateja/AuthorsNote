@@ -2,6 +2,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Document from '@tiptap/extension-document';
 import { Plugin } from '@tiptap/pm/state';
 import { formatAttributes } from './docFormats';
+import { Chat, ChatMessage } from './chat';
 import { TextStyle, Color, FontFamily, FontSize } from '@tiptap/extension-text-style';
 import TextAlign from '@tiptap/extension-text-align';
 import Highlight from '@tiptap/extension-highlight';
@@ -41,6 +42,8 @@ export const baseExtensions = [
   Highlight.configure({ multicolor: true }),
   TextAlign.configure({ types: ['heading', 'paragraph'] }),
   TableKit.configure({ table: { resizable: false } }),
+  Chat,
+  ChatMessage,
 ];
 
 export const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };

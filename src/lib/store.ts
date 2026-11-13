@@ -71,6 +71,8 @@ export interface Settings {
   theme: Theme | null;
   /** Formats the writer has made, in the order they were made. */
   customFormats: CustomFormat[];
+  /** The writer ticked "Don't show this again" on the tip about typing in text messages. */
+  chatTipHidden: boolean;
 }
 
 export type Theme = 'light' | 'dark';
@@ -97,6 +99,7 @@ const SETTINGS_KEY = `${PREFIX}settings`;
 const DEFAULT_SETTINGS: Settings = {
   goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null, theme: null,
   customFormats: [],
+  chatTipHidden: false,
 };
 
 /** Saved settings, with anything missing filled in and custom formats checked. */
@@ -666,6 +669,10 @@ export const actions = {
     const i = list.findIndex((f) => f.id === clean.id);
     updateSettings({ customFormats: i < 0 ? [...list, clean] : list.map((f, j) => (j === i ? clean : f)) });
     return clean;
+  },
+
+  setChatTipHidden(chatTipHidden: boolean) {
+    updateSettings({ chatTipHidden });
   },
 
   /** Documents already using the format keep their own copy of it. */

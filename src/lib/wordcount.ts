@@ -2,7 +2,7 @@ import type { JSONContent } from '@tiptap/core';
 
 const BLOCK_TYPES = new Set([
   'paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'bulletList', 'orderedList',
-  'table', 'tableRow', 'tableCell', 'tableHeader', 'horizontalRule',
+  'table', 'tableRow', 'tableCell', 'tableHeader', 'horizontalRule', 'chat', 'chatMessage',
 ]);
 
 /** Flattens editor JSON into plain text, with a newline after every block. */
