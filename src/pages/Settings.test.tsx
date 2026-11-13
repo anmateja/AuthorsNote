@@ -28,6 +28,69 @@ describe('theme', () => {
   });
 });
 
+describe('custom formats', () => {
+  const format = {
+    id: 'f1', name: 'AO3 style', indentIn: 0, lineSpacing: 1.5, spaceBetweenPt: 12,
+    blankLine: false, flushAfterBreaks: false, font: 'Georgia, serif', fontSizePt: 14,
+  };
+
+  it('lists them, with a summary', () => {
+    actions.saveCustomFormat(format);
+    renderAt(<Settings />);
+    expect(screen.getByText('AO3 style')).toBeInTheDocument();
+    expect(screen.getByText('Georgia 14 pt, no indents, 1.5 spacing, 12 pt between paragraphs')).toBeInTheDocument();
+  });
+
+  it('makes a new one', async () => {
+    renderAt(<Settings />);
+    await userEvent.click(screen.getByRole('button', { name: 'New custom format' }));
+    await userEvent.type(screen.getByLabelText('Name'), 'Mine');
+    await userEvent.selectOptions(screen.getByLabelText('Line spacing'), 'Double');
+    await userEvent.click(screen.getByLabelText('No indent after a heading or scene break'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(getState().settings.customFormats).toMatchObject([{ name: 'Mine', lineSpacing: 2, flushAfterBreaks: true, indentIn: 0.5 }]);
+    expect(screen.getByText('Mine')).toBeInTheDocument();
+  });
+
+  it('edits one, keeping its place and id', async () => {
+    actions.saveCustomFormat(format);
+    renderAt(<Settings />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit AO3 style' }));
+    expect(screen.getByRole('dialog', { name: 'Edit AO3 style' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('AO3 style');
+    expect(screen.getByLabelText('Font')).toHaveValue('Georgia, serif');
+    await userEvent.clear(screen.getByLabelText('Name'));
+    await userEvent.type(screen.getByLabelText('Name'), 'Posting');
+    await userEvent.click(screen.getByLabelText('Keep a blank line between paragraphs'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(getState().settings.customFormats).toEqual([{ ...format, name: 'Posting', blankLine: true }]);
+  });
+
+  it('cancelling an edit keeps the old version', async () => {
+    actions.saveCustomFormat(format);
+    renderAt(<Settings />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit AO3 style' }));
+    await userEvent.clear(screen.getByLabelText('Name'));
+    await userEvent.type(screen.getByLabelText('Name'), 'Changed');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(getState().settings.customFormats).toEqual([format]);
+  });
+
+  it('deletes one after asking', async () => {
+    actions.saveCustomFormat(format);
+    renderAt(<Settings />);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete AO3 style' }));
+    expect(getState().settings.customFormats).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete AO3 style' }));
+    expect(confirm).toHaveBeenLastCalledWith('Delete the custom format "AO3 style"? Documents using it keep their layout.');
+    expect(getState().settings.customFormats).toEqual([]);
+    expect(screen.queryByText('AO3 style')).not.toBeInTheDocument();
+    confirm.mockRestore();
+  });
+});
+
 describe('week start', () => {
   it('saves the choice', async () => {
     renderAt(<Settings />);

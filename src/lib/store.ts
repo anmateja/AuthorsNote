@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { EMPTY_DOC } from './extensions';
+import { cleanCustomFormat, type CustomFormat } from './docFormats';
 import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
 import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject } from './desktop';
 
@@ -68,6 +69,8 @@ export interface Settings {
   lastDir: string | null;
   /** Light or dark colours; null until chosen, meaning "follow the system setting". */
   theme: Theme | null;
+  /** Formats the writer has made, in the order they were made. */
+  customFormats: CustomFormat[];
 }
 
 export type Theme = 'light' | 'dark';
@@ -93,7 +96,15 @@ const SETTINGS_KEY = `${PREFIX}settings`;
 
 const DEFAULT_SETTINGS: Settings = {
   goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null, theme: null,
+  customFormats: [],
 };
+
+/** Saved settings, with anything missing filled in and custom formats checked. */
+function loadSettings(): Settings {
+  const saved = { ...DEFAULT_SETTINGS, ...readJSON<Partial<Settings>>(SETTINGS_KEY) };
+  const formats = Array.isArray(saved.customFormats) ? saved.customFormats : [];
+  return { ...saved, customFormats: formats.map(cleanCustomFormat).filter((f): f is CustomFormat => !!f) };
+}
 
 function readJSON<T>(key: string): T | null {
   try {
@@ -130,7 +141,7 @@ function load(): AppState {
     projects,
     docLog: readJSON<Record<string, DocLog>>(DOC_LOG_KEY) ?? {},
     daily: readJSON<Record<DayKey, number>>(DAILY_KEY) ?? {},
-    settings: { ...DEFAULT_SETTINGS, ...readJSON<Partial<Settings>>(SETTINGS_KEY) },
+    settings: loadSettings(),
     storageError: null,
   };
 }
@@ -173,7 +184,7 @@ export function useAppState(): AppState {
 
 export const getState = () => state;
 
-const newId = () =>
+export const newId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -645,6 +656,21 @@ export const actions = {
 
   setWeekStartsOn(weekStartsOn: 0 | 1) {
     updateSettings({ weekStartsOn });
+  },
+
+  /** Adds a custom format, or replaces the saved one with the same id. Returns the format as saved. */
+  saveCustomFormat(format: CustomFormat): CustomFormat {
+    const clean = cleanCustomFormat(format);
+    if (!clean) throw new Error('A custom format needs a name.');
+    const list = state.settings.customFormats;
+    const i = list.findIndex((f) => f.id === clean.id);
+    updateSettings({ customFormats: i < 0 ? [...list, clean] : list.map((f, j) => (j === i ? clean : f)) });
+    return clean;
+  },
+
+  /** Documents already using the format keep their own copy of it. */
+  deleteCustomFormat(id: string) {
+    updateSettings({ customFormats: state.settings.customFormats.filter((f) => f.id !== id) });
   },
 
   setTheme(theme: Theme) {

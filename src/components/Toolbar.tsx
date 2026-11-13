@@ -2,19 +2,8 @@ import { useEditorState, type Editor } from '@tiptap/react';
 import type { ReactNode } from 'react';
 import { Icon } from './Icon';
 import { FormatMenu } from './FormatMenu';
-import { getDocFormat } from '../lib/docFormats';
-
-const FONTS = [
-  { label: 'Default', value: '' },
-  { label: 'Times New Roman', value: '"Times New Roman", serif' },
-  { label: 'Georgia', value: 'Georgia, serif' },
-  { label: 'Garamond', value: 'Garamond, "EB Garamond", serif' },
-  { label: 'Arial', value: 'Arial, sans-serif' },
-  { label: 'Verdana', value: 'Verdana, sans-serif' },
-  { label: 'Courier New', value: '"Courier New", monospace' },
-];
-
-const SIZES = ['10', '11', '12', '14', '16', '18', '24', '30', '36'];
+import { FONTS, SIZES } from '../lib/fonts';
+import { resolveFormat } from '../lib/docFormats';
 
 const HIGHLIGHTS = ['#fff59d', '#c8e6c9', '#bbdefb', '#f8bbd0', '#ffe0b2'];
 
@@ -70,7 +59,7 @@ export function Toolbar({ editor, onNotice, onFind }: {
         orderedList: e.isActive('orderedList'),
         blockquote: e.isActive('blockquote'),
         inTable: e.isActive('table'),
-        format: getDocFormat(e.state.doc),
+        format: resolveFormat(e.state.doc),
         canUndo: e.can().undo(),
         canRedo: e.can().redo(),
       };

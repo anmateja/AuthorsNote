@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
-import { actions, resolveSaveDir, useAppState } from '../lib/store';
+import { useCallback, useEffect, useState } from 'react';
+import { actions, newId, resolveSaveDir, useAppState } from '../lib/store';
 import { desktop, isDesktop } from '../lib/desktop';
 import { Icon } from '../components/Icon';
 import { MetricsTransfer } from '../components/MetricsTransfer';
 import { UpdatesSetting } from '../components/UpdatesSetting';
+import { CustomFormatDialog } from '../components/CustomFormatDialog';
+import { summarize } from '../components/FormatMenu';
+import { newCustomFormat, type CustomFormat } from '../lib/docFormats';
 
 export function Settings() {
   const { settings } = useAppState();
@@ -21,6 +24,15 @@ export function Settings() {
 
   // The theme in effect: the chosen one, or the system's while none is chosen.
   const shownTheme = settings.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+
+  // The custom format being created or edited, if the form is open.
+  const [editing, setEditing] = useState<CustomFormat | null>(null);
+  const closeForm = useCallback(() => setEditing(null), []);
+  const isNew = !!editing && !settings.customFormats.some((f) => f.id === editing.id);
+
+  const remove = (f: CustomFormat) => {
+    if (window.confirm(`Delete the custom format "${f.name}"? Documents using it keep their layout.`)) actions.deleteCustomFormat(f.id);
+  };
 
   const chosenMissing = !!settings.defaultSaveDir && !!saveDir && saveDir !== settings.defaultSaveDir;
 
@@ -52,6 +64,44 @@ export function Settings() {
           </div>
         </div>
       </section>
+
+      <section className="card settings-section">
+        <h2 className="section-title">Custom formats</h2>
+        <p className="muted setting-help">
+          Your own document formats, with your choice of font, indents and spacing. Use them from the Format
+          menu above a document. A document keeps the version it was given, so after editing a format, choose
+          it again to update a document.
+        </p>
+        {settings.customFormats.length > 0 && (
+          <ul className="custom-format-list">
+            {settings.customFormats.map((f) => (
+              <li key={f.id}>
+                <div>
+                  <div className="setting-label">{f.name}</div>
+                  <div className="muted setting-help">{summarize(f)}</div>
+                </div>
+                <div className="custom-format-actions">
+                  <button className="btn ghost" onClick={() => setEditing(f)} aria-label={`Edit ${f.name}`}>Edit</button>
+                  <button className="btn ghost" onClick={() => remove(f)} aria-label={`Delete ${f.name}`}>Delete</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button className="btn" onClick={() => setEditing(newCustomFormat(newId()))}>New custom format</button>
+      </section>
+      {editing && (
+        <CustomFormatDialog
+          initial={editing}
+          heading={isNew ? 'New custom format' : `Edit ${editing.name}`}
+          saveLabel="Save"
+          onClose={closeForm}
+          onSave={(f) => {
+            actions.saveCustomFormat(f);
+            setEditing(null);
+          }}
+        />
+      )}
 
       <section className="card settings-section">
         <h2 className="section-title">Saving</h2>

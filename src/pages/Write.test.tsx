@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { Route, Routes } from 'react-router-dom';
 import { StrictMode, Suspense } from 'react';
@@ -145,6 +145,61 @@ describe('Write page', () => {
     await act2(() => screen.getByRole('button', { name: /^Undo/ }).click());
     expect(editor.view.dom).not.toHaveAttribute('data-format');
     expect(screen.getByRole('button', { name: /^Document format/ })).toHaveTextContent('Format');
+  });
+
+  it('creates a custom format from the Format menu, saves it and uses it', async () => {
+    const { id, editor } = await openDoc();
+    await act2(() => { editor.commands.setContent('<p>One</p><p></p><p>Two</p>', { emitUpdate: true }); });
+    await act2(() => screen.getByRole('button', { name: /^Document format/ }).click());
+    await act2(() => screen.getByRole('menuitem', { name: 'Create custom format…' }).click());
+
+    const dialog = screen.getByRole('dialog', { name: 'New custom format' });
+    expect(screen.getByLabelText('Name')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Save and use' })).toBeDisabled(); // no name yet
+    await act2(() => { fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'AO3 style' } }); });
+    await act2(() => { fireEvent.change(within(dialog).getByLabelText('Font'), { target: { value: 'Georgia, serif' } }); });
+    await act2(() => { fireEvent.change(screen.getByLabelText('First-line indent (inches)'), { target: { value: '0' } }); });
+    await act2(() => { fireEvent.change(screen.getByLabelText('Space between paragraphs (points)'), { target: { value: '12' } }); });
+    const preview = dialog.querySelector('.format-preview') as HTMLElement;
+    expect(preview.style.getPropertyValue('--fmt-gap')).toBe('12pt'); // the preview follows along
+    expect(preview.style.getPropertyValue('--fmt-font')).toBe('Georgia, serif');
+    await act2(() => screen.getByRole('button', { name: 'Save and use' }).click());
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(getState().settings.customFormats).toMatchObject([{ name: 'AO3 style', indentIn: 0, spaceBetweenPt: 12, font: 'Georgia, serif' }]);
+    expect(editor.view.dom).toHaveAttribute('data-format', 'custom');
+    expect(editor.view.dom.style.getPropertyValue('--fmt-gap')).toBe('12pt');
+    expect(editor.getHTML()).toBe('<p>One</p><p>Two</p>');
+    expect(screen.getByRole('status')).toHaveTextContent('Changed to “AO3 style”: removed 1 blank line.');
+    expect(screen.getByRole('button', { name: /^Document format/ })).toHaveTextContent('AO3 style');
+    await waitFor(() => expect(getState().docs[id].content.attrs?.customFormat?.name).toBe('AO3 style'));
+
+    await act2(() => screen.getByRole('button', { name: /^Document format/ }).click());
+    expect(screen.getByRole('menuitemradio', { name: /^AO3 style/ })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('lists saved custom formats in the Format menu', async () => {
+    actions.saveCustomFormat({
+      id: 'f1', name: 'Wide', indentIn: 1, lineSpacing: 2, spaceBetweenPt: 0,
+      blankLine: false, flushAfterBreaks: false, font: null, fontSizePt: null,
+    });
+    const { editor } = await openDoc('Words');
+    await act2(() => screen.getByRole('button', { name: /^Document format/ }).click());
+    const item = screen.getByRole('menuitemradio', { name: /^Wide/ });
+    expect(item).toHaveTextContent('Default font, 1" indents, double-spaced');
+    await act2(() => item.click());
+    expect(editor.view.dom.style.getPropertyValue('--fmt-indent')).toBe('1in');
+  });
+
+  it('closing the new format form changes nothing', async () => {
+    const { editor } = await openDoc('Words');
+    await act2(() => screen.getByRole('button', { name: /^Document format/ }).click());
+    await act2(() => screen.getByRole('menuitem', { name: 'Create custom format…' }).click());
+    await act2(() => { fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Never mind' } }); });
+    await act2(() => { fireEvent.keyDown(document, { key: 'Escape' }); });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(getState().settings.customFormats).toEqual([]);
+    expect(editor.view.dom).not.toHaveAttribute('data-format');
   });
 
   it('opens find with Ctrl+F or the toolbar, and closes with Esc', async () => {
