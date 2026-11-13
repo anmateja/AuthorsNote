@@ -1,7 +1,8 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { StrictMode, Suspense } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Write } from './Write';
 import { actions, getState } from '../lib/store';
 import { paragraph, renderAt, resetStore, today } from '../../test/helpers';
@@ -34,6 +35,39 @@ describe('Write page', () => {
     await waitFor(() => expect(getState().docs[id].wordCount).toBe(3));
     expect(getState().daily[today()]).toBe(3);
     expect(screen.getByText('Saved to this browser')).toBeInTheDocument();
+  });
+
+  it('sets up without updating a page that has not mounted yet', async () => {
+    const id = await actions.createDoc('Chapter', paragraph('words already here'), 0);
+    const warnings: unknown[] = [];
+    const errors = vi.spyOn(console, 'error').mockImplementation((message) => {
+      if (String(message).includes("hasn't mounted")) warnings.push(message);
+    });
+    // The neighbour holds back the mount for a moment after the editor is made, as a
+    // slow navigation does in the app. Strict mode renders twice, like the dev server.
+    let ready = false;
+    const wait = new Promise<void>((r) => setTimeout(() => { ready = true; r(); }, 50));
+    function Slow() {
+      if (!ready) throw wait;
+      return null;
+    }
+    try {
+      renderAt(
+        <StrictMode>
+          <Suspense fallback={null}>
+            <Slow />
+            <Routes><Route path="/write/:id" element={<Write />} /></Routes>
+          </Suspense>
+        </StrictMode>,
+        `/write/${id}`,
+      );
+      await waitFor(() => expect(document.querySelector('.ProseMirror')).toBeInTheDocument());
+    } finally {
+      errors.mockRestore();
+    }
+    expect(warnings).toEqual([]);
+    expect(status()).toContain('3 words in document');
+    expect(status()).toContain('0 written today');
   });
 
   it('does not count opening a document as writing', async () => {
