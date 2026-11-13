@@ -10,6 +10,7 @@ export async function resetStore() {
   for (const id of Object.keys(state.projects)) await actions.deleteProject(id, { keepDocs: false });
   for (const id of Object.keys(getState().docs)) await actions.deleteDoc(id);
   actions.applyMetrics({}, {});
+  for (const f of getState().settings.customFormats) actions.deleteCustomFormat(f.id);
 }
 
 /** Renders inside a router, at the given URL. */

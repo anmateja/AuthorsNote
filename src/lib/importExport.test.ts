@@ -84,9 +84,54 @@ describe('document formats in exports', () => {
   });
 
   it('.html: the same layout as the editor', async () => {
-    expect(await htmlText(formatted('manuscript'))).toContain('body>p{margin:0;line-height:2;text-indent:.5in}');
-    expect(await htmlText(formatted('book'))).toContain('text-indent:.25in');
+    expect(await htmlText(formatted('manuscript'))).toContain('body>p{margin:0;line-height:2;text-indent:0.5in}');
+    expect(await htmlText(formatted('book'))).toContain('text-indent:0.25in');
     expect(await htmlText(formatted(null))).not.toContain('text-indent');
+  });
+
+  describe('a custom format', () => {
+    const custom = (): WritingDoc => {
+      const d = formatted('custom');
+      d.content.attrs = {
+        format: 'custom',
+        customFormat: {
+          id: 'f1', name: 'Mine', indentIn: 0.3, lineSpacing: 1.15, spaceBetweenPt: 6,
+          blankLine: false, flushAfterBreaks: true, font: 'Georgia, serif', fontSizePt: 14,
+        },
+      };
+      return d;
+    };
+    const zipFile = async (format: 'docx' | 'odt', name: string) =>
+      (await JSZip.loadAsync(await (await toBlob(custom(), format)).arrayBuffer())).file(name)!.async('string');
+
+    it('.docx: its indent, spacing and font', async () => {
+      const xml = await docxXml(custom());
+      expect(count(xml, 'w:firstLine="432"')).toBe(1); // 0.3in; First follows the heading, Third the #
+      expect(count(xml, 'w:line="276"')).toBe(4); // 1.15 lines
+      expect(count(xml, 'w:before="120"')).toBe(3); // 6pt between paragraphs, not after the heading
+      const styles = await zipFile('docx', 'word/styles.xml');
+      expect(styles).toContain('w:ascii="Georgia"');
+      expect(styles).toContain('<w:sz w:val="28"/>');
+    });
+
+    it('.odt: its indent, spacing and font', async () => {
+      const xml = await zipFile('odt', 'content.xml');
+      expect(xml).toContain('fo:text-indent="0.3in" fo:line-height="115%" fo:margin-top="6pt"');
+      const styles = await zipFile('odt', 'styles.xml');
+      expect(styles).toContain('fo:font-family="\'Georgia\'" fo:font-size="14pt"');
+    });
+
+    it('.html: its indent, spacing and font', async () => {
+      const html = await htmlText(custom());
+      expect(html).toContain('body{font-family:Georgia, serif;font-size:14pt}');
+      expect(html).toContain('body>p{margin:0;line-height:1.15;text-indent:0.3in}body>p+p{margin-top:6pt}');
+      expect(html).toContain('body>p:first-child');
+    });
+
+    it('built-in formats keep the default font', async () => {
+      expect(await (async () => (await JSZip.loadAsync(await (await toBlob(formatted('manuscript'), 'docx')).arrayBuffer())).file('word/styles.xml')!.async('string'))())
+        .toContain('w:ascii="Times New Roman"');
+    });
   });
 
   it.each<ExportFormat>(['docx', 'odt', 'html', 'md', 'txt'])('%s keeps every word of a formatted document', async (format) => {

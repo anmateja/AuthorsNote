@@ -1,6 +1,7 @@
 import StarterKit from '@tiptap/starter-kit';
 import Document from '@tiptap/extension-document';
 import { Plugin } from '@tiptap/pm/state';
+import { formatAttributes } from './docFormats';
 import { TextStyle, Color, FontFamily, FontSize } from '@tiptap/extension-text-style';
 import TextAlign from '@tiptap/extension-text-align';
 import Highlight from '@tiptap/extension-highlight';
@@ -8,18 +9,19 @@ import { TableKit } from '@tiptap/extension-table';
 import { generateHTML, generateJSON, type JSONContent } from '@tiptap/core';
 
 /**
- * The document node, plus the format chosen for it (see docFormats.ts). The
- * format is saved with the content and changed in the same undo history, and
- * the editor shows it as data-format, which styles.css lays out.
+ * The document node, plus the format chosen for it (see docFormats.ts): its
+ * name, and for a custom format, a copy of its settings. The format is saved
+ * with the content and changed in the same undo history, and the editor shows
+ * it as data-format (and CSS variables), which styles.css lays out.
  */
 const FormattedDocument = Document.extend({
   addAttributes() {
-    return { format: { default: null, rendered: false } };
+    return { format: { default: null, rendered: false }, customFormat: { default: null, rendered: false } };
   },
   addProseMirrorPlugins() {
     return [new Plugin({
       props: {
-        attributes: (state): Record<string, string> => (state.doc.attrs.format ? { 'data-format': state.doc.attrs.format } : {}),
+        attributes: (state) => formatAttributes(state.doc),
       },
     })];
   },

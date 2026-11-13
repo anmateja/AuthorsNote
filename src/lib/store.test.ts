@@ -113,6 +113,58 @@ describe('settings', () => {
     expect(document.documentElement.dataset.theme).toBeUndefined();
   });
 
+  describe('custom formats', () => {
+    const format = {
+      id: 'f1', name: 'AO3 style', indentIn: 0, lineSpacing: 1.5, spaceBetweenPt: 12,
+      blankLine: false, flushAfterBreaks: false, font: null, fontSizePt: null,
+    };
+
+    it('start with none', () => {
+      expect(store.getState().settings.customFormats).toEqual([]);
+    });
+
+    it('are saved, and remembered across restarts', async () => {
+      store.actions.saveCustomFormat(format);
+      store.actions.saveCustomFormat({ ...format, id: 'f2', name: 'Second' });
+      await startApp();
+      expect(store.getState().settings.customFormats.map((f) => f.name)).toEqual(['AO3 style', 'Second']);
+    });
+
+    it('saving one with the same id replaces it, in place', () => {
+      store.actions.saveCustomFormat(format);
+      store.actions.saveCustomFormat({ ...format, id: 'f2', name: 'Second' });
+      store.actions.saveCustomFormat({ ...format, name: 'Renamed', indentIn: 0.3 });
+      expect(store.getState().settings.customFormats).toMatchObject([{ id: 'f1', name: 'Renamed', indentIn: 0.3 }, { id: 'f2' }]);
+    });
+
+    it('are cleaned up when saved', () => {
+      expect(store.actions.saveCustomFormat({ ...format, name: '  Spaced  ', indentIn: 5 })).toMatchObject({ name: 'Spaced', indentIn: 1.5 });
+      expect(() => store.actions.saveCustomFormat({ ...format, name: '' })).toThrow('needs a name');
+    });
+
+    it('can be deleted', async () => {
+      store.actions.saveCustomFormat(format);
+      store.actions.deleteCustomFormat('f1');
+      await startApp();
+      expect(store.getState().settings.customFormats).toEqual([]);
+    });
+
+    it('damaged ones in storage are dropped, and the rest kept', async () => {
+      localStorage.setItem('nanowriter:settings', JSON.stringify({ customFormats: [format, { id: 'bad' }, 'junk'] }));
+      await startApp();
+      expect(store.getState().settings.customFormats).toEqual([format]);
+      localStorage.setItem('nanowriter:settings', JSON.stringify({ customFormats: 'not a list' }));
+      await startApp();
+      expect(store.getState().settings.customFormats).toEqual([]);
+    });
+
+    it('settings saved before custom formats existed still load', async () => {
+      localStorage.setItem('nanowriter:settings', JSON.stringify({ weekStartsOn: 1, theme: null }));
+      await startApp();
+      expect(store.getState().settings).toMatchObject({ weekStartsOn: 1, customFormats: [] });
+    });
+  });
+
   it('applyMetrics replaces counts and goals', () => {
     store.actions.applyMetrics({ '2026-11-01': 7 }, { '2026-11': 9 });
     expect(store.getState().daily).toEqual({ '2026-11-01': 7 });

@@ -6,7 +6,8 @@ import {
 } from 'docx';
 import JSZip from 'jszip';
 import { jsonToHTML } from './extensions';
-import { getDocFormat, paragraphLayout, type DocFormat } from './docFormats';
+import { firstFont } from './fonts';
+import { paragraphLayout, resolveFormat, type FormatSpec } from './docFormats';
 import { jsonToPlainText } from './wordcount';
 import type { WritingDoc } from './store';
 
@@ -80,9 +81,6 @@ function sizePt(size: unknown): number | undefined {
   return m[2] === 'pt' ? n : Math.round(n * 0.75 * 2) / 2;
 }
 
-const firstFont = (family: unknown) =>
-  typeof family === 'string' ? family.split(',')[0].replace(/["']/g, '').trim() || undefined : undefined;
-
 interface TextFmt {
   bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; code?: boolean;
   color?: string; highlight?: string; font?: string; sizePt?: number; href?: string;
@@ -145,18 +143,18 @@ function docxRuns(nodes: JSONContent[] = [], base: Partial<IRunOptions> = {}): P
 
 interface DocxCtx { listInstance: number }
 
-/** The document format's indent and line spacing, in Word's units (twips, 240ths of a line). */
-function docxLayout(format: DocFormat | null, n: JSONContent, previous?: JSONContent): Partial<IParagraphOptions> {
+/** The document format's indent and spacing, in Word's units (twips, and 240ths of a line). */
+function docxLayout(format: FormatSpec | null, n: JSONContent, previous?: JSONContent): Partial<IParagraphOptions> {
   const layout = paragraphLayout(format, n, previous);
   if (!layout) return {};
   return {
     indent: layout.indentIn ? { firstLine: Math.round(layout.indentIn * 1440) } : undefined,
-    spacing: { line: Math.round(layout.lineSpacing * 240), before: 0, after: 0 },
+    spacing: { line: Math.round(layout.lineSpacing * 240), before: Math.round(layout.spaceBeforePt * 20), after: 0 },
   };
 }
 
 /** `format` lays out paragraphs at this level only, which is the top level of the document. */
-function docxBlocks(nodes: JSONContent[] = [], ctx: DocxCtx, para: Partial<IParagraphOptions> = {}, format: DocFormat | null = null): (Paragraph | Table)[] {
+function docxBlocks(nodes: JSONContent[] = [], ctx: DocxCtx, para: Partial<IParagraphOptions> = {}, format: FormatSpec | null = null): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
   nodes.forEach((n, i) => {
     const align = DOCX_ALIGN[n.attrs?.textAlign as keyof typeof DOCX_ALIGN];
@@ -243,12 +241,13 @@ function docxTable(table: JSONContent, ctx: DocxCtx): Table {
 
 async function toDocx(doc: WritingDoc): Promise<Blob> {
   const ctx: DocxCtx = { listInstance: 0 };
-  const children = docxBlocks(doc.content.content, ctx, {}, getDocFormat(doc.content));
+  const format = resolveFormat(doc.content);
+  const children = docxBlocks(doc.content.content, ctx, {}, format);
   const d = new Document({
     title: doc.title,
     creator: 'NaNo Writer',
     styles: {
-      default: { document: { run: { font: 'Times New Roman', size: 24 } } },
+      default: { document: { run: { font: firstFont(format?.layout?.font) ?? 'Times New Roman', size: (format?.layout?.fontSizePt ?? 12) * 2 } } },
     },
     numbering: {
       config: [{
@@ -323,14 +322,14 @@ class OdtWriter {
   }
 
   /** `format` lays out paragraphs at this level only, which is the top level of the document. */
-  blocks(nodes: JSONContent[] = [], parentPara = 'Standard', format: DocFormat | null = null): string {
+  blocks(nodes: JSONContent[] = [], parentPara = 'Standard', format: FormatSpec | null = null): string {
     return nodes.map((n, i) => {
       const align = n.attrs?.textAlign as string | undefined;
       const fo = align === 'left' ? 'start' : align === 'right' ? 'end' : align;
       switch (n.type) {
         case 'paragraph': {
           const layout = paragraphLayout(format, n, nodes[i - 1]);
-          const extra = layout ? `layout:${layout.indentIn}:${layout.lineSpacing}` : '';
+          const extra = layout ? `layout:${layout.indentIn}:${layout.lineSpacing}:${layout.spaceBeforePt}` : '';
           return `<text:p text:style-name="${this.paraStyle(parentPara, fo, extra)}">${this.inline(n.content)}</text:p>`;
         }
         case 'heading': {
@@ -378,11 +377,11 @@ class OdtWriter {
       `<style:style style:name="${name}" style:family="text"><style:text-properties ${props}/></style:style>`);
     const para = [...this.paraStyles].map(([key, name]) => {
       const [parent, align, extra] = key.split('|');
-      const [, indentIn, lineSpacing] = extra.startsWith('layout:') ? extra.split(':') : [];
+      const [, indentIn, lineSpacing, spaceBeforePt] = extra.startsWith('layout:') ? extra.split(':') : [];
       const props = [
         align ? `fo:text-align="${align}"` : '',
         extra === 'hr' ? 'fo:border-bottom="0.5pt solid #000000" fo:padding-bottom="0.02in"' : '',
-        lineSpacing ? `fo:text-indent="${indentIn}in" fo:line-height="${Number(lineSpacing) * 100}%" fo:margin-top="0in" fo:margin-bottom="0in"` : '',
+        lineSpacing ? `fo:text-indent="${indentIn}in" fo:line-height="${Math.round(Number(lineSpacing) * 100)}%" fo:margin-top="${spaceBeforePt}pt" fo:margin-bottom="0in"` : '',
       ].join(' ');
       return `<style:style style:name="${name}" style:family="paragraph" style:parent-style-name="${parent}"><style:paragraph-properties ${props}/></style:style>`;
     });
@@ -413,9 +412,10 @@ const ODF_NS = [
   'office:version="1.3"',
 ].join(' ');
 
-const ODF_STYLES = `<?xml version="1.0" encoding="UTF-8"?>
+/** styles.xml, with the document's font: Times New Roman 12pt unless its format says otherwise. */
+const odfStyles = (font = 'Times New Roman', sizePt = 12) => `<?xml version="1.0" encoding="UTF-8"?>
 <office:document-styles ${ODF_NS}><office:styles>
-<style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.08in"/><style:text-properties fo:font-family="'Times New Roman'" fo:font-size="12pt"/></style:default-style>
+<style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.08in"/><style:text-properties fo:font-family="${xmlEscape(`'${font}'`)}" fo:font-size="${sizePt}pt"/></style:default-style>
 <style:style style:name="Standard" style:family="paragraph" style:class="text"/>
 ${[24, 18, 14, 13, 12, 11].map((size, i) => `<style:style style:name="Heading_20_${i + 1}" style:display-name="Heading ${i + 1}" style:family="paragraph" style:parent-style-name="Standard" style:next-style-name="Standard" style:default-outline-level="${i + 1}" style:class="text"><style:paragraph-properties fo:margin-top="0.17in" fo:margin-bottom="0.08in" fo:keep-with-next="always"/><style:text-properties fo:font-size="${size}pt" fo:font-weight="bold"/></style:style>`).join('\n')}
 <style:style style:name="Quotations" style:family="paragraph" style:parent-style-name="Standard" style:class="html"><style:paragraph-properties fo:margin-left="0.4in" fo:margin-right="0.4in"/><style:text-properties fo:font-style="italic"/></style:style>
@@ -429,7 +429,8 @@ ${[24, 18, 14, 13, 12, 11].map((size, i) => `<style:style style:name="Heading_20
 
 async function toOdt(doc: WritingDoc): Promise<Blob> {
   const w = new OdtWriter();
-  const body = w.blocks(doc.content.content, 'Standard', getDocFormat(doc.content)) || '<text:p/>';
+  const format = resolveFormat(doc.content);
+  const body = w.blocks(doc.content.content, 'Standard', format) || '<text:p/>';
   const content = `<?xml version="1.0" encoding="UTF-8"?>
 <office:document-content ${ODF_NS}><office:automatic-styles>${w.automaticStyles()}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`;
   const meta = `<?xml version="1.0" encoding="UTF-8"?>
@@ -447,7 +448,7 @@ async function toOdt(doc: WritingDoc): Promise<Blob> {
   zip.file('mimetype', 'application/vnd.oasis.opendocument.text', { compression: 'STORE' });
   zip.file('META-INF/manifest.xml', manifest);
   zip.file('content.xml', content);
-  zip.file('styles.xml', ODF_STYLES);
+  zip.file('styles.xml', odfStyles(firstFont(format?.layout?.font), format?.layout?.fontSizePt ?? undefined));
   zip.file('meta.xml', meta);
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.oasis.opendocument.text', compression: 'DEFLATE' });
 }
@@ -455,15 +456,19 @@ async function toOdt(doc: WritingDoc): Promise<Blob> {
 // ---------- HTML ----------
 
 /** The same layout as styles.css gives the editor, for the document's format. */
-function htmlFormatCss(format: DocFormat | null): string {
-  if (format === 'manuscript') return 'body>p{margin:0;line-height:2;text-indent:.5in}';
-  if (format === 'book') return 'body>p{margin:0;line-height:1.5;text-indent:.25in}body>p:first-child,body>:is(h1,h2,h3,h4,h5,h6,hr,p[style*="text-align: center"])+p{text-indent:0}';
-  return '';
+function htmlFormatCss(format: FormatSpec | null): string {
+  const l = format?.layout;
+  if (!l) return '';
+  const font = l.font || l.fontSizePt
+    ? `body{${l.font ? `font-family:${l.font};` : ''}${l.fontSizePt ? `font-size:${l.fontSizePt}pt` : ''}}` : '';
+  const flush = l.flushAfterBreaks
+    ? 'body>p:first-child,body>:is(h1,h2,h3,h4,h5,h6,hr,p[style*="text-align: center"])+p{text-indent:0}' : '';
+  return `${font}body>p{margin:0;line-height:${l.lineSpacing};text-indent:${l.indentIn}in}body>p+p{margin-top:${l.spaceBetweenPt}pt}${flush}`;
 }
 
 function toHtmlFile(doc: WritingDoc): string {
   const title = xmlEscape(doc.title);
-  const format = htmlFormatCss(getDocFormat(doc.content));
+  const format = htmlFormatCss(resolveFormat(doc.content));
   const unindented = format ? "body>p:is([style*='text-align: center'],[style*='text-align: right']){text-indent:0}" : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title>
