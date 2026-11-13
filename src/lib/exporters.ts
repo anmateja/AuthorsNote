@@ -6,6 +6,7 @@ import {
 } from 'docx';
 import JSZip from 'jszip';
 import { jsonToHTML } from './extensions';
+import { getDocFormat, paragraphLayout, type DocFormat } from './docFormats';
 import { jsonToPlainText } from './wordcount';
 import type { WritingDoc } from './store';
 
@@ -144,13 +145,24 @@ function docxRuns(nodes: JSONContent[] = [], base: Partial<IRunOptions> = {}): P
 
 interface DocxCtx { listInstance: number }
 
-function docxBlocks(nodes: JSONContent[] = [], ctx: DocxCtx, para: Partial<IParagraphOptions> = {}): (Paragraph | Table)[] {
+/** The document format's indent and line spacing, in Word's units (twips, 240ths of a line). */
+function docxLayout(format: DocFormat | null, n: JSONContent, previous?: JSONContent): Partial<IParagraphOptions> {
+  const layout = paragraphLayout(format, n, previous);
+  if (!layout) return {};
+  return {
+    indent: layout.indentIn ? { firstLine: Math.round(layout.indentIn * 1440) } : undefined,
+    spacing: { line: Math.round(layout.lineSpacing * 240), before: 0, after: 0 },
+  };
+}
+
+/** `format` lays out paragraphs at this level only, which is the top level of the document. */
+function docxBlocks(nodes: JSONContent[] = [], ctx: DocxCtx, para: Partial<IParagraphOptions> = {}, format: DocFormat | null = null): (Paragraph | Table)[] {
   const out: (Paragraph | Table)[] = [];
-  for (const n of nodes) {
+  nodes.forEach((n, i) => {
     const align = DOCX_ALIGN[n.attrs?.textAlign as keyof typeof DOCX_ALIGN];
     switch (n.type) {
       case 'paragraph':
-        out.push(new Paragraph({ ...para, alignment: align, children: docxRuns(n.content) }));
+        out.push(new Paragraph({ ...para, ...docxLayout(format, n, nodes[i - 1]), alignment: align, children: docxRuns(n.content) }));
         break;
       case 'heading':
         out.push(new Paragraph({
@@ -182,7 +194,7 @@ function docxBlocks(nodes: JSONContent[] = [], ctx: DocxCtx, para: Partial<IPara
       default:
         if (n.content) out.push(...docxBlocks(n.content, ctx, para));
     }
-  }
+  });
   return out;
 }
 
@@ -231,7 +243,7 @@ function docxTable(table: JSONContent, ctx: DocxCtx): Table {
 
 async function toDocx(doc: WritingDoc): Promise<Blob> {
   const ctx: DocxCtx = { listInstance: 0 };
-  const children = docxBlocks(doc.content.content, ctx);
+  const children = docxBlocks(doc.content.content, ctx, {}, getDocFormat(doc.content));
   const d = new Document({
     title: doc.title,
     creator: 'NaNo Writer',
@@ -310,13 +322,17 @@ class OdtWriter {
     }).join('');
   }
 
-  blocks(nodes: JSONContent[] = [], parentPara = 'Standard'): string {
-    return nodes.map((n) => {
+  /** `format` lays out paragraphs at this level only, which is the top level of the document. */
+  blocks(nodes: JSONContent[] = [], parentPara = 'Standard', format: DocFormat | null = null): string {
+    return nodes.map((n, i) => {
       const align = n.attrs?.textAlign as string | undefined;
       const fo = align === 'left' ? 'start' : align === 'right' ? 'end' : align;
       switch (n.type) {
-        case 'paragraph':
-          return `<text:p text:style-name="${this.paraStyle(parentPara, fo)}">${this.inline(n.content)}</text:p>`;
+        case 'paragraph': {
+          const layout = paragraphLayout(format, n, nodes[i - 1]);
+          const extra = layout ? `layout:${layout.indentIn}:${layout.lineSpacing}` : '';
+          return `<text:p text:style-name="${this.paraStyle(parentPara, fo, extra)}">${this.inline(n.content)}</text:p>`;
+        }
         case 'heading': {
           const level = Math.min(6, Math.max(1, n.attrs?.level ?? 1));
           return `<text:h text:style-name="${this.paraStyle(`Heading_20_${level}`, fo)}" text:outline-level="${level}">${this.inline(n.content)}</text:h>`;
@@ -362,9 +378,11 @@ class OdtWriter {
       `<style:style style:name="${name}" style:family="text"><style:text-properties ${props}/></style:style>`);
     const para = [...this.paraStyles].map(([key, name]) => {
       const [parent, align, extra] = key.split('|');
+      const [, indentIn, lineSpacing] = extra.startsWith('layout:') ? extra.split(':') : [];
       const props = [
         align ? `fo:text-align="${align}"` : '',
         extra === 'hr' ? 'fo:border-bottom="0.5pt solid #000000" fo:padding-bottom="0.02in"' : '',
+        lineSpacing ? `fo:text-indent="${indentIn}in" fo:line-height="${Number(lineSpacing) * 100}%" fo:margin-top="0in" fo:margin-bottom="0in"` : '',
       ].join(' ');
       return `<style:style style:name="${name}" style:family="paragraph" style:parent-style-name="${parent}"><style:paragraph-properties ${props}/></style:style>`;
     });
@@ -411,7 +429,7 @@ ${[24, 18, 14, 13, 12, 11].map((size, i) => `<style:style style:name="Heading_20
 
 async function toOdt(doc: WritingDoc): Promise<Blob> {
   const w = new OdtWriter();
-  const body = w.blocks(doc.content.content) || '<text:p/>';
+  const body = w.blocks(doc.content.content, 'Standard', getDocFormat(doc.content)) || '<text:p/>';
   const content = `<?xml version="1.0" encoding="UTF-8"?>
 <office:document-content ${ODF_NS}><office:automatic-styles>${w.automaticStyles()}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`;
   const meta = `<?xml version="1.0" encoding="UTF-8"?>
@@ -436,12 +454,21 @@ async function toOdt(doc: WritingDoc): Promise<Blob> {
 
 // ---------- HTML ----------
 
+/** The same layout as styles.css gives the editor, for the document's format. */
+function htmlFormatCss(format: DocFormat | null): string {
+  if (format === 'manuscript') return 'body>p{margin:0;line-height:2;text-indent:.5in}';
+  if (format === 'book') return 'body>p{margin:0;line-height:1.5;text-indent:.25in}body>p:first-child,body>:is(h1,h2,h3,h4,h5,h6,hr,p[style*="text-align: center"])+p{text-indent:0}';
+  return '';
+}
+
 function toHtmlFile(doc: WritingDoc): string {
   const title = xmlEscape(doc.title);
+  const format = htmlFormatCss(getDocFormat(doc.content));
+  const unindented = format ? "body>p:is([style*='text-align: center'],[style*='text-align: right']){text-indent:0}" : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title>
 <style>body{max-width:42rem;margin:3rem auto;padding:0 1rem;font:12pt/1.6 "Times New Roman",serif;color:#111}
-table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}blockquote{margin-left:2em;font-style:italic}</style>
+table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px 8px}blockquote{margin-left:2em;font-style:italic}${format}${unindented}</style>
 </head><body>
 ${jsonToHTML(doc.content)}
 </body></html>`;

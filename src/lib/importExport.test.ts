@@ -42,6 +42,59 @@ describe('exporting and importing back', () => {
   });
 });
 
+describe('document formats in exports', () => {
+  const formatted = (format: string | null): WritingDoc => ({
+    ...doc,
+    content: {
+      ...htmlToJSON('<h2>One</h2><p>First para</p><p>Second para</p><p style="text-align:center">#</p><p>Third para</p><ul><li><p>item</p></li></ul>'),
+      attrs: { format },
+    },
+  });
+  const docxXml = async (d: WritingDoc) =>
+    (await JSZip.loadAsync(await (await toBlob(d, 'docx')).arrayBuffer())).file('word/document.xml')!.async('string');
+  const odtXml = async (d: WritingDoc) =>
+    (await JSZip.loadAsync(await (await toBlob(d, 'odt')).arrayBuffer())).file('content.xml')!.async('string');
+  const htmlText = async (d: WritingDoc) => (await toBlob(d, 'html')).text();
+  const count = (s: string, part: string) => s.split(part).length - 1;
+
+  it('.docx: manuscript indents every body paragraph half an inch, double-spaced', async () => {
+    const xml = await docxXml(formatted('manuscript'));
+    expect(count(xml, 'w:firstLine="720"')).toBe(3); // not the heading, the centred #, or the list item
+    expect(count(xml, 'w:line="480"')).toBe(4);
+  });
+
+  it('.docx: book leaves paragraphs after a heading or scene break unindented, at one and a half spacing', async () => {
+    const xml = await docxXml(formatted('book'));
+    expect(count(xml, 'w:firstLine="360"')).toBe(1); // Second; First follows the heading and Third the #
+    expect(count(xml, 'w:line="360"')).toBe(4);
+  });
+
+  it.each([null, 'fanfic'])('.docx: %s changes nothing', async (format) => {
+    const xml = await docxXml(formatted(format));
+    expect(xml).not.toContain('w:firstLine');
+    expect(xml).not.toContain('w:line=');
+  });
+
+  it('.odt: indents and line spacing', async () => {
+    const xml = await odtXml(formatted('manuscript'));
+    expect(xml).toContain('fo:text-indent="0.5in" fo:line-height="200%"');
+    expect(xml).toContain('fo:text-indent="0in" fo:line-height="200%"'); // the centred #
+    expect(new DOMParser().parseFromString(xml, 'application/xml').querySelector('parsererror')).toBeNull();
+    expect(await odtXml(formatted(null))).not.toContain('fo:line-height');
+  });
+
+  it('.html: the same layout as the editor', async () => {
+    expect(await htmlText(formatted('manuscript'))).toContain('body>p{margin:0;line-height:2;text-indent:.5in}');
+    expect(await htmlText(formatted('book'))).toContain('text-indent:.25in');
+    expect(await htmlText(formatted(null))).not.toContain('text-indent');
+  });
+
+  it.each<ExportFormat>(['docx', 'odt', 'html', 'md', 'txt'])('%s keeps every word of a formatted document', async (format) => {
+    const back = await importFile(new File([await toBlob(formatted('manuscript'), format)], `Test.${format}`));
+    expect(back.wordCount).toBe(8);
+  });
+});
+
 describe('.odt files', () => {
   it('put the mimetype first and uncompressed, as the format requires', async () => {
     const zip = await JSZip.loadAsync(await (await toBlob(doc, 'odt')).arrayBuffer());
