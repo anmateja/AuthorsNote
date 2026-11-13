@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { Route, Routes } from 'react-router-dom';
 import { StrictMode, Suspense } from 'react';
@@ -100,16 +100,51 @@ describe('Write page', () => {
     expect(getState().docs[id].title).toBe('New title');
   });
 
-  it('the Fanfic format button reformats and says what it did', async () => {
+  const chooseFormat = async (label: string) => {
+    await act2(() => screen.getByRole('button', { name: /^Document format/ }).click());
+    await act2(() => screen.getByRole('menuitemradio', { name: new RegExp(`^${label}`) }).click());
+  };
+
+  it('Fanfic format reformats and says what it did', async () => {
     const { id, editor } = await openDoc();
     await act2(() => { editor.commands.setContent('<p>&nbsp;&nbsp;One</p><p>Two three</p>', { emitUpdate: true }); });
-    await act2(() => screen.getByRole('button', { name: /^Fanfiction format/ }).click());
+    await chooseFormat('Fanfic format');
     expect(editor.getHTML()).toBe('<p>One</p><p></p><p>Two three</p>');
-    expect(screen.getByRole('status')).toHaveTextContent('Fanfiction format: removed 1 indent, added 1 blank line.');
+    expect(screen.getByRole('status')).toHaveTextContent('Changed to fanfic format: removed 1 typed indent, added 1 blank line.');
     expect(status()).toContain('3 words in document');
     await waitFor(() => expect(JSON.stringify(getState().docs[id].content)).not.toContain('\u00a0'));
-    await act2(() => screen.getByRole('button', { name: /^Fanfiction format/ }).click());
-    expect(screen.getByRole('status')).toHaveTextContent('already in fanfiction format');
+    await chooseFormat('Fanfic format');
+    expect(screen.getByRole('status')).toHaveTextContent('already in fanfic format');
+  });
+
+  it('Manuscript format lays out the page, saves the format, and keeps it on reopening', async () => {
+    const { id, editor } = await openDoc();
+    await act2(() => { editor.commands.setContent('<p>One</p><p></p><p>Two three</p>', { emitUpdate: true }); });
+    expect(screen.getByRole('button', { name: /^Document format/ })).toHaveTextContent('Format');
+    expect(status()).toContain('3 written today'); // typing the text in
+    await chooseFormat('Manuscript format');
+    expect(editor.getHTML()).toBe('<p>One</p><p>Two three</p>');
+    expect(editor.view.dom).toHaveAttribute('data-format', 'manuscript');
+    expect(screen.getByRole('button', { name: /^Document format/ })).toHaveTextContent('Manuscript format');
+    expect(screen.getByRole('status')).toHaveTextContent('Changed to manuscript format: removed 1 blank line.');
+    expect(status()).toContain('3 written today'); // the format added nothing
+    await waitFor(() => expect(getState().docs[id].content.attrs?.format).toBe('manuscript'));
+
+    cleanup();
+    renderAt(<Routes><Route path="/write/:id" element={<Write />} /></Routes>, `/write/${id}`);
+    await waitFor(() => expect(document.querySelector('.ProseMirror')).toHaveAttribute('data-format', 'manuscript'));
+    await act2(() => screen.getByRole('button', { name: /^Document format/ }).click());
+    expect(screen.getByRole('menuitemradio', { name: /^Manuscript format/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('menuitemradio', { name: /^Book format/ })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('Undo puts the old format back', async () => {
+    const { editor } = await openDoc('Words');
+    await chooseFormat('Book format');
+    expect(editor.view.dom).toHaveAttribute('data-format', 'book');
+    await act2(() => screen.getByRole('button', { name: /^Undo/ }).click());
+    expect(editor.view.dom).not.toHaveAttribute('data-format');
+    expect(screen.getByRole('button', { name: /^Document format/ })).toHaveTextContent('Format');
   });
 
   it('opens find with Ctrl+F or the toolbar, and closes with Esc', async () => {

@@ -330,6 +330,10 @@ main { flex: 1; display: flex; flex-direction: column; }
 .tb-btn.active { background: var(--hover); color: var(--accent-text); }
 .tb-btn:disabled { opacity: .35; cursor: default; }
 .tb-label { margin-left: 4px; font-size: 13px; }
+.format-menu { min-width: 280px; }
+.format-menu button[aria-checked='true'] { color: var(--accent-text); font-weight: 600; }
+.format-menu button[aria-checked='true']::after { content: '✓'; float: right; margin-left: 12px; }
+.format-menu small { font-weight: 400; }
 .tb-sep { width: 1px; height: 20px; background: var(--border); margin: 0 6px; }
 .tb-select { height: 32px; padding: 0 6px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; max-width: 160px; }
 .tb-select:hover { border-color: var(--border); }
@@ -384,6 +388,17 @@ main { flex: 1; display: flex; flex-direction: column; }
 .prose td, .prose th { border: 1px solid var(--border); padding: 6px 8px; vertical-align: top; position: relative; }
 .prose th { background: var(--surface-2); font-weight: 700; text-align: left; }
 .prose .selectedCell::after { content: ''; position: absolute; inset: 0; background: var(--hover); pointer-events: none; }
+
+/*
+ * Document formats (docFormats.ts keeps the same rules for exports). Only
+ * top-level paragraphs change; centred and right-aligned ones are never indented.
+ */
+.prose[data-format='manuscript'] > p { line-height: 2; text-indent: 0.5in; }
+.prose[data-format='book'] > p { line-height: 1.5; text-indent: 0.25in; }
+.prose:is([data-format='manuscript'], [data-format='book']) > p + p { margin-top: 0; }
+.prose[data-format='book'] > p:first-child,
+.prose[data-format='book'] > :is(h1, h2, h3, h4, h5, h6, hr, p[style*='text-align: center']) + p,
+.prose[data-format] > p:is([style*='text-align: center'], [style*='text-align: right']) { text-indent: 0; }
 .prose p.is-editor-empty:first-child::before {
   content: attr(data-placeholder); color: var(--text-muted); float: left; height: 0; pointer-events: none; font-style: italic;
 }
