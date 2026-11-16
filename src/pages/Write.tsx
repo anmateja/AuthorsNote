@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
 import { Toolbar } from '../components/Toolbar';
@@ -10,20 +11,29 @@ import { CHAT_EDIT_EVENT, chatRequest, deleteChat, editRequest, saveChat, type C
 import { EditorContextMenu } from '../components/EditorContextMenu';
 import { ExportMenu, exportToDisk } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
+import { SplitMenu } from '../components/SplitMenu';
+import { SplitDivider } from '../components/SplitDivider';
 import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
 import { countWords, countWordsInNode } from '../lib/wordcount';
 import { CreditTracker, KeepCreditDelete } from '../lib/credit';
-import { FindReplace } from '../lib/findReplace';
+import { FindReplace, getFind, setFind } from '../lib/findReplace';
 import { actions, getState, goalFor, registerFlusher, useAppState, type WritingDoc } from '../lib/store';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
 import { desktop, fileName, isDesktop } from '../lib/desktop';
 
 const SAVE_DELAY_MS = 400;
 
+/**
+ * The editor page. `/write/:id` shows one document. `/write/:id?with=:other`
+ * shows two side by side, with `:id` on the left. One toolbar, find bar and
+ * status bar are shared, and follow whichever side was last clicked or typed in.
+ */
 export function Write() {
   const { id = '' } = useParams();
-  const doc = useAppState().docs[id];
+  const [params] = useSearchParams();
+  const { docs } = useAppState();
+  const doc = docs[id];
 
   if (!doc) {
     return (
@@ -40,8 +50,60 @@ export function Write() {
     return <div className="page"><p className="muted">Opening {doc.title}…</p></div>;
   }
   if (doc.status === 'missing') return <MissingFile doc={doc} />;
-  // Remount the editor whenever the document changes.
-  return <DocEditor key={doc.id} doc={doc} />;
+  // The second document, if it's a different one that can be opened.
+  const withId = params.get('with');
+  const other = withId && withId !== id ? docs[withId] : undefined;
+  return <Workspace docs={other && other.status !== 'missing' ? [doc, other] : [doc]} />;
+}
+
+/** Where the active side puts the parts of the page that are shared. */
+interface Slots { top: HTMLElement | null; bottom: HTMLElement | null }
+
+function Workspace({ docs }: { docs: WritingDoc[] }) {
+  const split = docs.length === 2;
+  // The side the toolbar, status bar and File menu act on.
+  const [activeId, setActiveId] = useState(docs[0].id);
+  const active = docs.some((d) => d.id === activeId) ? activeId : docs[0].id;
+  const [top, setTop] = useState<HTMLElement | null>(null);
+  const [bottom, setBottom] = useState<HTMLElement | null>(null);
+
+  // The left side's share of the width. It follows the divider while dragging, and is saved when let go.
+  const [ratio, setRatio] = useState(() => getState().settings.splitRatio);
+  const panes = useRef<HTMLDivElement>(null);
+
+  return (
+    <div className={`write-page${split ? ' split' : ''}`}>
+      <div className="write-slot" ref={setTop} />
+      <div className="panes" ref={panes} style={split ? { '--split': ratio } as CSSProperties : undefined}>
+        {docs.map((doc, i) => (
+          // Keyed by document, so an editor keeps its undo history when the other side opens or closes.
+          <Fragment key={doc.id}>
+            {i === 1 && (
+              <SplitDivider ratio={ratio} container={panes} onChange={setRatio} onCommit={(r) => { setRatio(r); actions.setSplitRatio(r); }} />
+            )}
+            <section
+              className={`pane${active === doc.id ? ' active' : ''}`}
+              aria-label={split ? `${i === 0 ? 'Left' : 'Right'} document` : undefined}
+              onFocusCapture={() => setActiveId(doc.id)}
+              onMouseDownCapture={() => setActiveId(doc.id)}
+            >
+              {doc.status === 'loading' ? (
+                <p className="muted pane-loading">Opening {doc.title}…</p>
+              ) : (
+                <DocEditor
+                  doc={doc}
+                  active={active === doc.id}
+                  partnerId={split ? docs[1 - i].id : null}
+                  slots={{ top, bottom }}
+                />
+              )}
+            </section>
+          </Fragment>
+        ))}
+      </div>
+      <div className="write-slot" ref={setBottom} />
+    </div>
+  );
 }
 
 /** Desktop: the document's file was moved, renamed or deleted outside the app. */
@@ -72,7 +134,19 @@ function MissingFile({ doc }: { doc: WritingDoc }) {
   );
 }
 
-function DocEditor({ doc }: { doc: WritingDoc }) {
+/**
+ * One document: its editor, saving and word credit. While it's the active side
+ * it also fills the shared toolbar, find bar, notice and status bar.
+ */
+function DocEditor({ doc, active, partnerId, slots }: {
+  doc: WritingDoc;
+  active: boolean;
+  /** The document on the other side, when two are showing. */
+  partnerId: string | null;
+  slots: Slots;
+}) {
+  const split = partnerId !== null;
+  const navigate = useNavigate();
   const location = useLocation();
   const [notice, setNotice] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
   const [saved, setSaved] = useState(true);
@@ -104,7 +178,8 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
       Placeholder.configure({ placeholder: 'Once upon a time…' }),
     ],
     content: doc.content,
-    autofocus: 'end',
+    // A document takes the cursor when it opens as the active side, not when it joins on the other one.
+    autofocus: active ? 'end' : false,
     editorProps: { attributes: { class: 'prose', spellcheck: 'true' } },
     onTransaction: ({ editor: e, transaction }) => {
       const t = tracker.current;
@@ -135,8 +210,10 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
   // Lets the desktop app save this editor before the window closes.
   useEffect(() => registerFlusher(() => { if (timer.current !== undefined) flush(); }), [flush]);
 
+  // The Write link in the top bar comes back to the side last worked in.
+  useEffect(() => { if (active) actions.markOpened(doc.id); }, [active, doc.id]);
+
   useEffect(() => {
-    actions.markOpened(doc.id);
     const onUnload = () => { if (timer.current !== undefined) flush(); };
     window.addEventListener('beforeunload', onUnload);
     return () => {
@@ -146,6 +223,21 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
   }, [doc.id, flush]);
 
   const openFind = useCallback(() => setFindOpened((n) => n + 1), []);
+
+  // Leaving this side closes its find bar and clears the highlights, since the bar is shared.
+  useEffect(() => {
+    if (active || !editor || editor.isDestroyed) return;
+    setFindOpened(0);
+    if (getFind(editor.state).query) setFind(editor, { query: '' });
+  }, [active, editor]);
+
+  // If this side was chosen by clicking its background while the cursor was in
+  // the other document, bring the cursor here, so typing goes where the toolbar points.
+  useEffect(() => {
+    if (!active || !editor || editor.isDestroyed) return;
+    const focused = document.activeElement;
+    if (focused?.closest('.ProseMirror') && !editor.view.dom.contains(focused)) editor.commands.focus();
+  }, [active, editor]);
 
   // The text message form, when it's open, and what it's for.
   const [chatForm, setChatForm] = useState<ChatRequest | null>(null);
@@ -172,6 +264,7 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
   }, [editor]);
 
   useEffect(() => {
+    if (!active) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
@@ -180,11 +273,11 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openFind]);
+  }, [openFind, active]);
 
-  // Desktop File menu: Save, Save As and Export act on this document.
+  // Desktop File menu: Save, Save As and Export act on this document, while it's the active side.
   useEffect(() => {
-    if (!desktop) return;
+    if (!desktop || !active) return;
     return desktop.onMenu((command) => {
       if (command === 'save') flush();
       else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
@@ -226,41 +319,82 @@ function DocEditor({ doc }: { doc: WritingDoc }) {
   const todayWords = Math.max(0, (daily[todayKey()] ?? 0) + live.pending);
   const target = Math.ceil(goalFor(settings) / daysInMonth(new Date()));
 
-  return (
-    <div className="write-page">
-      <div className="write-header">
-        {project && <Link className="crumb" to={`/projects/${project.id}`}>{project.name} ›</Link>}
-        <input
-          className="title-input"
-          defaultValue={doc.title}
-          aria-label="Document title"
-          onBlur={(e) => actions.renameDoc(doc.id, e.target.value.trim() || 'Untitled document')}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); editor?.commands.focus(); } }}
-        />
-        <span className={`save-state ${saved ? '' : 'pending'}`}>
-          {!saved ? 'Saving…' : doc.filePath ? (
-            <button className="link-btn" title={`${doc.filePath}
+  const header = (
+    <div className="write-header">
+      {project && <Link className="crumb" to={`/projects/${project.id}`}>{project.name} ›</Link>}
+      <input
+        className="title-input"
+        defaultValue={doc.title}
+        aria-label="Document title"
+        onBlur={(e) => actions.renameDoc(doc.id, e.target.value.trim() || 'Untitled document')}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); editor?.commands.focus(); } }}
+      />
+      <span className={`save-state ${saved ? '' : 'pending'}`}>
+        {!saved ? 'Saving…' : doc.filePath ? (
+          <button className="link-btn" title={`${doc.filePath}
 Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
-              Saved to {fileName(doc.filePath)}
-            </button>
-          ) : 'Saved to this browser'}
-        </span>
-        <div className="write-header-actions">
-          {isDesktop && <button className="btn ghost" onClick={saveAs}>Save as…</button>}
-          <ImportButton className="btn ghost"><Icon name="upload" /> Import</ImportButton>
-          <ExportMenu getDoc={() => { flush(); return getState().docs[doc.id]; }} />
-        </div>
+            Saved to {fileName(doc.filePath)}
+          </button>
+        ) : 'Saved to this browser'}
+      </span>
+      <div className="write-header-actions">
+        {isDesktop && <button className="btn ghost" onClick={saveAs}>Save as…</button>}
+        {!split && <ImportButton className="btn ghost"><Icon name="upload" /> Import</ImportButton>}
+        <ExportMenu getDoc={() => { flush(); return getState().docs[doc.id]; }} label={split ? '' : undefined} className={split ? 'btn ghost' : undefined} />
+        {split ? (
+          <button
+            className="btn ghost"
+            title="Close this side"
+            aria-label={`Close ${doc.title}`}
+            onClick={() => navigate(`/write/${partnerId}`)}
+          >
+            <Icon name="close" />
+          </button>
+        ) : (
+          <SplitMenu docId={doc.id} />
+        )}
       </div>
+    </div>
+  );
 
+  // The shared parts of the page, which the active side fills.
+  const top = (
+    <>
+      {!split && header}
       {editor && <Toolbar editor={editor} onNotice={setNotice} onFind={openFind} onChat={openChat} />}
-
       {editor && findOpened > 0 && (
         <FindBar editor={editor} opened={findOpened} onClose={() => setFindOpened(0)} onNotice={setNotice} />
       )}
-
       {notice && <div className="notice" role="status">{notice}</div>}
+    </>
+  );
 
-      {editor && showChatTip && !chatForm && (
+  const footer = (
+    <footer className="status-bar" aria-live="polite">
+      <span>
+        {split && <span className="status-doc">{doc.title}</span>}
+        {selectedWords != null ? (
+          <><strong>{fmtNum(selectedWords)}</strong> of {fmtNum(live.words)} {live.words === 1 ? 'word' : 'words'} selected</>
+        ) : (
+          <><strong>{fmtNum(live.words)}</strong> {live.words === 1 ? 'word' : 'words'} in document</>
+        )}
+      </span>
+      <span>
+        <strong>{fmtNum(todayWords)}</strong> written today
+        <span className="progress inline" aria-hidden="true">
+          <span style={{ width: `${Math.min(100, Math.max(0, (todayWords / target) * 100))}%` }} />
+        </span>
+        <span className="muted">{fmtNum(target)} target</span>
+      </span>
+    </footer>
+  );
+
+  return (
+    <>
+      {active && slots.top && createPortal(top, slots.top)}
+      {split && header}
+
+      {editor && active && showChatTip && !chatForm && (
         <ChatTip
           hidden={settings.chatTipHidden}
           onHiddenChange={actions.setChatTipHidden}
@@ -293,22 +427,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         </div>
       </div>
 
-      <footer className="status-bar" aria-live="polite">
-        <span>
-          {selectedWords != null ? (
-            <><strong>{fmtNum(selectedWords)}</strong> of {fmtNum(live.words)} {live.words === 1 ? 'word' : 'words'} selected</>
-          ) : (
-            <><strong>{fmtNum(live.words)}</strong> {live.words === 1 ? 'word' : 'words'} in document</>
-          )}
-        </span>
-        <span>
-          <strong>{fmtNum(todayWords)}</strong> written today
-          <span className="progress inline" aria-hidden="true">
-            <span style={{ width: `${Math.min(100, Math.max(0, (todayWords / target) * 100))}%` }} />
-          </span>
-          <span className="muted">{fmtNum(target)} target</span>
-        </span>
-      </footer>
-    </div>
+      {active && slots.bottom && createPortal(footer, slots.bottom)}
+    </>
   );
 }

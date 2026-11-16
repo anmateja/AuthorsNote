@@ -165,6 +165,20 @@ describe('settings', () => {
     });
   });
 
+  it('remembers the side by side widths, within limits', async () => {
+    expect(store.getState().settings.splitRatio).toBe(0.5);
+    store.actions.setSplitRatio(0.35);
+    await startApp();
+    expect(store.getState().settings.splitRatio).toBe(0.35);
+    store.actions.setSplitRatio(0.01);
+    expect(store.getState().settings.splitRatio).toBe(0.2);
+    store.actions.setSplitRatio(5);
+    expect(store.getState().settings.splitRatio).toBe(0.8);
+    localStorage.setItem('nanowriter:settings', JSON.stringify({ splitRatio: 'wide' }));
+    await startApp();
+    expect(store.getState().settings.splitRatio).toBe(0.5);
+  });
+
   it("remembers \"Don't show this again\" on the text message tip", async () => {
     expect(store.getState().settings.chatTipHidden).toBe(false);
     store.actions.setChatTipHidden(true);

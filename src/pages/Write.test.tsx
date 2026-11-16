@@ -375,8 +375,10 @@ describe('Write page', () => {
     const { editor } = await openDoc('Maya ran');
     await act2(() => editor.commands.setTextSelection({ from: 1, to: 5 }));
     await act2(() => { fireEvent.keyDown(window, { key: 'f', ctrlKey: true }); });
-    expect(screen.getByLabelText('Find')).toHaveValue('Maya');
+    const find = screen.getByLabelText('Find') as HTMLInputElement;
+    expect(find).toHaveValue('Maya');
     expect(screen.getByText('1 of 1')).toBeInTheDocument();
+    expect([find.selectionStart, find.selectionEnd]).toEqual([0, 4]); // selected, so typing replaces it
   });
 
   it('counts matches, and Enter moves through them', async () => {
