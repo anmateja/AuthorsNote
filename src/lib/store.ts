@@ -73,7 +73,14 @@ export interface Settings {
   customFormats: CustomFormat[];
   /** The writer ticked "Don't show this again" on the tip about typing in text messages. */
   chatTipHidden: boolean;
+  /** Side by side: the left document's share of the width, from SPLIT_MIN to SPLIT_MAX. */
+  splitRatio: number;
 }
+
+export const SPLIT_MIN = 0.2;
+export const SPLIT_MAX = 0.8;
+export const clampSplit = (ratio: unknown) =>
+  typeof ratio === 'number' && Number.isFinite(ratio) ? Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ratio)) : 0.5;
 
 export type Theme = 'light' | 'dark';
 
@@ -100,13 +107,18 @@ const DEFAULT_SETTINGS: Settings = {
   goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null, theme: null,
   customFormats: [],
   chatTipHidden: false,
+  splitRatio: 0.5,
 };
 
 /** Saved settings, with anything missing filled in and custom formats checked. */
 function loadSettings(): Settings {
   const saved = { ...DEFAULT_SETTINGS, ...readJSON<Partial<Settings>>(SETTINGS_KEY) };
   const formats = Array.isArray(saved.customFormats) ? saved.customFormats : [];
-  return { ...saved, customFormats: formats.map(cleanCustomFormat).filter((f): f is CustomFormat => !!f) };
+  return {
+    ...saved,
+    customFormats: formats.map(cleanCustomFormat).filter((f): f is CustomFormat => !!f),
+    splitRatio: clampSplit(saved.splitRatio),
+  };
 }
 
 function readJSON<T>(key: string): T | null {
@@ -669,6 +681,10 @@ export const actions = {
     const i = list.findIndex((f) => f.id === clean.id);
     updateSettings({ customFormats: i < 0 ? [...list, clean] : list.map((f, j) => (j === i ? clean : f)) });
     return clean;
+  },
+
+  setSplitRatio(ratio: number) {
+    updateSettings({ splitRatio: clampSplit(ratio) });
   },
 
   setChatTipHidden(chatTipHidden: boolean) {
