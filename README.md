@@ -184,6 +184,10 @@ Readers who turn off creator styles see each message as `Name: message (time)`.
 
 The old binary `.doc` format and Apple `.pages` files aren't supported. Save them as `.docx` first.
 
+## Third-party licences
+
+Every build writes `third-party-licences.html` next to `index.html`: the name, version, licence and licence text of each open-source package in the app. *Settings › About › View licences* shows it. The list is made from the finished bundle (`build/licences.ts`, a small Vite plugin), so it can't drift from what ships. It also names those packages' own dependencies, because some packages arrive with theirs built in, and in the desktop build it adds the packages the main process loads, such as the updater. Electron and Chromium bring their own notices, `LICENSE.electron.txt` and `LICENSES.chromium.html`, which the installer puts in the app's folder. While developing (`npm run dev`) the page is a stand-in, since there is no bundle to read.
+
 ## Testing
 
 | Command | What it does |

@@ -91,6 +91,35 @@ describe('custom formats', () => {
   });
 });
 
+describe('third-party licences', () => {
+  it('shows the page the build writes, in a dialog', async () => {
+    renderAt(<Settings />);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'View licences' }));
+    const dialog = screen.getByRole('dialog', { name: 'Third-party licences' });
+    expect(dialog.querySelector('iframe')).toHaveAttribute('src', '/third-party-licences.html');
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  });
+
+  it('tells the page which theme the app is showing', async () => {
+    renderAt(<Settings />);
+    await userEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+    await userEvent.click(screen.getByRole('button', { name: 'View licences' }));
+    expect(screen.getByTitle('Third-party licences')).toHaveAttribute('src', '/third-party-licences.html?theme=dark');
+    delete document.documentElement.dataset.theme;
+  });
+
+  it('closes with the button or Esc', async () => {
+    renderAt(<Settings />);
+    await userEvent.click(screen.getByRole('button', { name: 'View licences' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'View licences' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+});
+
 describe('week start', () => {
   it('saves the choice', async () => {
     renderAt(<Settings />);
