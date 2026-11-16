@@ -25,11 +25,22 @@ export function FindBar({ editor, opened, onClose, onNotice }: {
     },
   });
 
+  // Words copied in from the document are selected once they show in the box,
+  // so typing replaces them. (This effect has to come before the one below.)
+  const prefilled = useRef<string | null>(null);
+  useEffect(() => {
+    if (prefilled.current === query) findInput.current?.select();
+    prefilled.current = null;
+  }, [query]);
+
   // Start from the selected words, as most find boxes do.
   useEffect(() => {
     const { from, to } = editor.state.selection;
     const selected = editor.state.doc.textBetween(from, to, '\n');
-    if (selected && !selected.includes('\n')) setQuery(selected);
+    if (selected && !selected.includes('\n')) {
+      setQuery(selected);
+      prefilled.current = selected;
+    }
     findInput.current?.focus();
     findInput.current?.select();
   }, [opened, editor]);
