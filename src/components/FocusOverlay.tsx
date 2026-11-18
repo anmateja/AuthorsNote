@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { BANNER_MS, focusHelpText } from '../lib/focusMode';
 import { Icon } from './Icon';
+import { SprintControl } from './SprintControl';
 
 /**
  * Shown for a while when focus mode starts, to say how to get out. It goes when
@@ -38,6 +39,7 @@ export function FocusControls({ typewriter, onTypewriter, onExit }: {
   const helpId = useId();
   return (
     <div className="focus-controls" role="group" aria-label="Focus mode">
+      <SprintControl placement="down" />
       <button
         type="button"
         className={`focus-chip${typewriter ? ' on' : ''}`}

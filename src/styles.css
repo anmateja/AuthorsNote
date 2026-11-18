@@ -601,3 +601,31 @@ main { flex: 1; display: flex; flex-direction: column; }
 }
 .focus-info:hover .focus-tooltip, .focus-info:focus-within .focus-tooltip { visibility: visible; opacity: 1; }
 @media print { .focus-banner, .focus-controls { display: none; } }
+
+/* ---------- word sprints ---------- */
+.sprint { position: relative; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.sprint-btn {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text-2); font-size: 12px; cursor: pointer;
+}
+.sprint-btn:hover { background: var(--surface-2); }
+.sprint-clock { font-weight: 700; color: var(--text); min-width: 4ch; }
+.sprint.running .sprint-clock { color: var(--accent); }
+.sprint.paused .sprint-clock { opacity: .6; }
+.sprint-pop {
+  position: absolute; z-index: 56; width: 270px; padding: 12px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+  color: var(--text);
+}
+.sprint.up .sprint-pop { bottom: calc(100% + 8px); left: 0; }
+.sprint.down .sprint-pop { top: calc(100% + 8px); right: 0; }
+.sprint-presets { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sprint-presets button {
+  padding: 5px 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 13px; cursor: pointer;
+}
+.sprint-presets button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.sprint-custom { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.sprint-custom input { width: 80px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; }
+.focus-controls .sprint { margin-right: 6px; }
+.focus-controls .sprint-clock, .focus-controls .sprint strong { color: var(--text); }
+@media print { .sprint { display: none; } }

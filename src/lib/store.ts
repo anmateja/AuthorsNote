@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { clampMinutes, DEFAULT_SPRINT_MINUTES } from './sprint';
 import type { JSONContent } from '@tiptap/core';
 import { EMPTY_DOC } from './extensions';
 import { cleanCustomFormat, type CustomFormat } from './docFormats';
@@ -77,6 +78,8 @@ export interface Settings {
   splitRatio: number;
   /** Focus mode: keep the line being written in the middle of the screen. */
   typewriterMode: boolean;
+  /** Word sprints: the length last used, in minutes. */
+  sprintMinutes: number;
 }
 
 export const SPLIT_MIN = 0.2;
@@ -111,6 +114,7 @@ const DEFAULT_SETTINGS: Settings = {
   chatTipHidden: false,
   splitRatio: 0.5,
   typewriterMode: false,
+  sprintMinutes: DEFAULT_SPRINT_MINUTES,
 };
 
 /** Saved settings, with anything missing filled in and custom formats checked. */
@@ -122,6 +126,7 @@ function loadSettings(): Settings {
     customFormats: formats.map(cleanCustomFormat).filter((f): f is CustomFormat => !!f),
     splitRatio: clampSplit(saved.splitRatio),
     typewriterMode: saved.typewriterMode === true,
+    sprintMinutes: clampMinutes(saved.sprintMinutes),
   };
 }
 
@@ -689,6 +694,10 @@ export const actions = {
 
   setTypewriterMode(typewriterMode: boolean) {
     updateSettings({ typewriterMode });
+  },
+
+  setSprintMinutes(minutes: number) {
+    updateSettings({ sprintMinutes: clampMinutes(minutes) });
   },
 
   setSplitRatio(ratio: number) {

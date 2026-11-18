@@ -178,6 +178,20 @@ describe('settings', () => {
     expect(store.getState().settings.typewriterMode).toBe(false); // only a real true counts
   });
 
+  it('remembers the sprint length, within limits, starting at 15 minutes', async () => {
+    expect(store.getState().settings.sprintMinutes).toBe(15);
+    store.actions.setSprintMinutes(25);
+    await startApp();
+    expect(store.getState().settings.sprintMinutes).toBe(25);
+    store.actions.setSprintMinutes(0);
+    expect(store.getState().settings.sprintMinutes).toBe(1);
+    store.actions.setSprintMinutes(9999);
+    expect(store.getState().settings.sprintMinutes).toBe(180);
+    localStorage.setItem('nanowriter:settings', JSON.stringify({ sprintMinutes: 'long' }));
+    await startApp();
+    expect(store.getState().settings.sprintMinutes).toBe(15);
+  });
+
   it('remembers the side by side widths, within limits', async () => {
     expect(store.getState().settings.splitRatio).toBe(0.5);
     store.actions.setSplitRatio(0.35);
