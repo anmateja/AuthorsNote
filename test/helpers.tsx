@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { actions, getState } from '../src/lib/store';
+import { DEFAULT_SPRINT_MINUTES, sprintActions } from '../src/lib/sprint';
 import { todayKey } from '../src/lib/dates';
 
 /** Clears everything from the store, so each test starts empty. */
@@ -13,6 +14,8 @@ export async function resetStore() {
   for (const f of getState().settings.customFormats) actions.deleteCustomFormat(f.id);
   actions.setChatTipHidden(false);
   actions.setTypewriterMode(false);
+  actions.setSprintMinutes(DEFAULT_SPRINT_MINUTES);
+  sprintActions.dismiss();
 }
 
 /** Renders inside a router, at the given URL. */

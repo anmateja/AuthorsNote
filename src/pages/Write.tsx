@@ -14,6 +14,8 @@ import { ImportButton } from '../components/ImportButton';
 import { SplitMenu } from '../components/SplitMenu';
 import { SplitDivider } from '../components/SplitDivider';
 import { FocusBanner, FocusControls } from '../components/FocusOverlay';
+import { SprintControl } from '../components/SprintControl';
+import { sprintActions } from '../lib/sprint';
 import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
 import { countWords, countWordsInNode } from '../lib/wordcount';
@@ -205,7 +207,9 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
       const t = tracker.current;
       if (!t || !transaction.docChanged) return;
       const today = (getState().daily[todayKey()] ?? 0) + pendingCredit.current;
-      pendingCredit.current += t.apply(transaction, e.state, today);
+      const credit = t.apply(transaction, e.state, today);
+      pendingCredit.current += credit;
+      sprintActions.record(credit);
       setLive({ words: t.words, pending: pendingCredit.current });
     },
     onUpdate: ({ editor: e }) => {
@@ -464,6 +468,8 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
           <><strong>{fmtNum(live.words)}</strong> {live.words === 1 ? 'word' : 'words'} in document</>
         )}
       </span>
+      {/* The clock changes every second, so it's kept out of what the status bar announces. */}
+      <span aria-live="off"><SprintControl placement="up" /></span>
       <span>
         <strong>{fmtNum(todayWords)}</strong> written today
         <span className="progress inline" aria-hidden="true">
