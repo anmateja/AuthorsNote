@@ -12,6 +12,7 @@ export async function resetStore() {
   actions.applyMetrics({}, {});
   for (const f of getState().settings.customFormats) actions.deleteCustomFormat(f.id);
   actions.setChatTipHidden(false);
+  actions.setTypewriterMode(false);
 }
 
 /** Renders inside a router, at the given URL. */

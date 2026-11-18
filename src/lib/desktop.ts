@@ -60,7 +60,7 @@ export type UpdateStatus = { currentVersion: string } & (
 );
 
 export type MenuCommand =
-  | 'new' | 'open' | 'import' | 'save' | 'saveAs' | 'export' | 'settings' | 'home' | 'metrics'
+  | 'new' | 'open' | 'import' | 'save' | 'saveAs' | 'export' | 'settings' | 'home' | 'metrics' | 'focus'
   | 'deleteSelection' | 'deleteSelectionKeepCredit';
 
 declare global {

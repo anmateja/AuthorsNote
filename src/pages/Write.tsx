@@ -13,6 +13,7 @@ import { ExportMenu, exportToDisk } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
 import { SplitMenu } from '../components/SplitMenu';
 import { SplitDivider } from '../components/SplitDivider';
+import { FocusBanner, FocusControls } from '../components/FocusOverlay';
 import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
 import { countWords, countWordsInNode } from '../lib/wordcount';
@@ -21,6 +22,7 @@ import { FindReplace, getFind, setFind } from '../lib/findReplace';
 import { actions, getState, goalFor, registerFlusher, useAppState, type WritingDoc } from '../lib/store';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
 import { desktop, fileName, isDesktop } from '../lib/desktop';
+import { ESC_OVERLAYS, FOCUS_SHORTCUT, typewriterDelta } from '../lib/focusMode';
 
 const SAVE_DELAY_MS = 400;
 
@@ -71,8 +73,12 @@ function Workspace({ docs }: { docs: WritingDoc[] }) {
   const [ratio, setRatio] = useState(() => getState().settings.splitRatio);
   const panes = useRef<HTMLDivElement>(null);
 
+  // Focus mode shows only the active side's page. The other editor stays alive, just hidden.
+  const [focus, setFocus] = useState(false);
+  const typewriter = useAppState().settings.typewriterMode;
+
   return (
-    <div className={`write-page${split ? ' split' : ''}`}>
+    <div className={`write-page${split ? ' split' : ''}${focus ? ' focus' : ''}${focus && typewriter ? ' typewriter' : ''}`}>
       <div className="write-slot" ref={setTop} />
       <div className="panes" ref={panes} style={split ? { '--split': ratio } as CSSProperties : undefined}>
         {docs.map((doc, i) => (
@@ -95,6 +101,9 @@ function Workspace({ docs }: { docs: WritingDoc[] }) {
                   active={active === doc.id}
                   partnerId={split ? docs[1 - i].id : null}
                   slots={{ top, bottom }}
+                  focus={focus}
+                  typewriter={typewriter}
+                  onFocusMode={setFocus}
                 />
               )}
             </section>
@@ -102,6 +111,12 @@ function Workspace({ docs }: { docs: WritingDoc[] }) {
         ))}
       </div>
       <div className="write-slot" ref={setBottom} />
+      {focus && (
+        <>
+          <FocusBanner />
+          <FocusControls typewriter={typewriter} onTypewriter={actions.setTypewriterMode} onExit={() => setFocus(false)} />
+        </>
+      )}
     </div>
   );
 }
@@ -138,12 +153,17 @@ function MissingFile({ doc }: { doc: WritingDoc }) {
  * One document: its editor, saving and word credit. While it's the active side
  * it also fills the shared toolbar, find bar, notice and status bar.
  */
-function DocEditor({ doc, active, partnerId, slots }: {
+function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMode }: {
   doc: WritingDoc;
   active: boolean;
   /** The document on the other side, when two are showing. */
   partnerId: string | null;
   slots: Slots;
+  /** Focus mode is on: only the active side's page shows. */
+  focus: boolean;
+  /** Typewriter mode, which applies inside focus mode. */
+  typewriter: boolean;
+  onFocusMode: (on: boolean) => void;
 }) {
   const split = partnerId !== null;
   const navigate = useNavigate();
@@ -269,11 +289,67 @@ function DocEditor({ doc, active, partnerId, slots }: {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         openFind();
+      } else if (!isDesktop && (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        // The desktop app has this as View › Focus mode, whose shortcut gets here as a menu command instead.
+        e.preventDefault();
+        onFocusMode(!focus);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [openFind, active]);
+  }, [openFind, active, focus, onFocusMode]);
+
+  // Esc leaves focus mode, unless something else is using it: the find bar, a dialog or a menu. This looks
+  // as the key goes down, before those close themselves, so the same press doesn't do both.
+  useEffect(() => {
+    if (!active || !focus) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector(ESC_OVERLAYS)) onFocusMode(false);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [active, focus, onFocusMode]);
+
+  // The cursor goes into the page as focus mode starts, and back there as it ends, since the
+  // button that was clicked is gone.
+  const wasFocused = useRef(focus);
+  useEffect(() => {
+    if (wasFocused.current === focus) return;
+    wasFocused.current = focus;
+    if (active && editor && !editor.isDestroyed) editor.commands.focus();
+  }, [focus, active, editor]);
+
+  // Typewriter mode: the line being written stays at one height, and the page moves instead.
+  // Typing and moving with the keys do this; clicking doesn't, so the page stays where it was put.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !active || !focus || !typewriter) return;
+    const scroller = editor.view.dom.closest<HTMLElement>('.paper-scroll');
+    if (!scroller) return;
+    let byKeyboard = false;
+    const centre = () => {
+      try {
+        const { top, bottom } = editor.view.coordsAtPos(editor.state.selection.head);
+        const box = scroller.getBoundingClientRect();
+        const delta = typewriterDelta((top + bottom) / 2, box.top, box.height);
+        if (delta) scroller.scrollTop += delta;
+      } catch { /* the page isn't laid out yet */ }
+    };
+    const onKeyDown = () => { byKeyboard = true; };
+    const onPointerDown = () => { byKeyboard = false; };
+    const onSelection = () => { if (byKeyboard) centre(); };
+    const dom = editor.view.dom;
+    dom.addEventListener('keydown', onKeyDown);
+    dom.addEventListener('pointerdown', onPointerDown);
+    editor.on('selectionUpdate', onSelection);
+    editor.on('update', centre);
+    centre();
+    return () => {
+      dom.removeEventListener('keydown', onKeyDown);
+      dom.removeEventListener('pointerdown', onPointerDown);
+      editor.off('selectionUpdate', onSelection);
+      editor.off('update', centre);
+    };
+  }, [editor, active, focus, typewriter]);
 
   // Desktop File menu: Save, Save As and Export act on this document, while it's the active side.
   useEffect(() => {
@@ -282,6 +358,7 @@ function DocEditor({ doc, active, partnerId, slots }: {
       if (command === 'save') flush();
       else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
       else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
+      else if (command === 'focus') onFocusMode(!focus);
       else if (command === 'saveAs') saveAs();
       else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
     });
@@ -341,6 +418,14 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         {isDesktop && <button className="btn ghost" onClick={saveAs}>Save as…</button>}
         {!split && <ImportButton className="btn ghost"><Icon name="upload" /> Import</ImportButton>}
         <ExportMenu getDoc={() => { flush(); return getState().docs[doc.id]; }} label={split ? '' : undefined} className={split ? 'btn ghost' : undefined} />
+        <button
+          className="btn ghost"
+          title={`Focus mode: hide everything but the page (${FOCUS_SHORTCUT})`}
+          aria-label={split ? 'Focus mode' : undefined}
+          onClick={() => onFocusMode(true)}
+        >
+          <Icon name="focus" />{!split && ' Focus'}
+        </button>
         {split ? (
           <button
             className="btn ghost"
@@ -360,8 +445,8 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
   // The shared parts of the page, which the active side fills.
   const top = (
     <>
-      {!split && header}
-      {editor && <Toolbar editor={editor} onNotice={setNotice} onFind={openFind} onChat={openChat} />}
+      {!split && !focus && header}
+      {editor && !focus && <Toolbar editor={editor} onNotice={setNotice} onFind={openFind} onChat={openChat} />}
       {editor && findOpened > 0 && (
         <FindBar editor={editor} opened={findOpened} onClose={() => setFindOpened(0)} onNotice={setNotice} />
       )}
@@ -392,9 +477,9 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
   return (
     <>
       {active && slots.top && createPortal(top, slots.top)}
-      {split && header}
+      {split && !focus && header}
 
-      {editor && active && showChatTip && !chatForm && (
+      {editor && active && !focus && showChatTip && !chatForm && (
         <ChatTip
           hidden={settings.chatTipHidden}
           onHiddenChange={actions.setChatTipHidden}
@@ -427,7 +512,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         </div>
       </div>
 
-      {active && slots.bottom && createPortal(footer, slots.bottom)}
+      {active && !focus && slots.bottom && createPortal(footer, slots.bottom)}
     </>
   );
 }

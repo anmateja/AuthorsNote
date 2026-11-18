@@ -75,6 +75,8 @@ export interface Settings {
   chatTipHidden: boolean;
   /** Side by side: the left document's share of the width, from SPLIT_MIN to SPLIT_MAX. */
   splitRatio: number;
+  /** Focus mode: keep the line being written in the middle of the screen. */
+  typewriterMode: boolean;
 }
 
 export const SPLIT_MIN = 0.2;
@@ -108,6 +110,7 @@ const DEFAULT_SETTINGS: Settings = {
   customFormats: [],
   chatTipHidden: false,
   splitRatio: 0.5,
+  typewriterMode: false,
 };
 
 /** Saved settings, with anything missing filled in and custom formats checked. */
@@ -118,6 +121,7 @@ function loadSettings(): Settings {
     ...saved,
     customFormats: formats.map(cleanCustomFormat).filter((f): f is CustomFormat => !!f),
     splitRatio: clampSplit(saved.splitRatio),
+    typewriterMode: saved.typewriterMode === true,
   };
 }
 
@@ -681,6 +685,10 @@ export const actions = {
     const i = list.findIndex((f) => f.id === clean.id);
     updateSettings({ customFormats: i < 0 ? [...list, clean] : list.map((f, j) => (j === i ? clean : f)) });
     return clean;
+  },
+
+  setTypewriterMode(typewriterMode: boolean) {
+    updateSettings({ typewriterMode });
   },
 
   setSplitRatio(ratio: number) {
