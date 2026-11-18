@@ -91,6 +91,7 @@ try {
   await page.getByRole('button', { name: 'Bold (Ctrl+B)' }).click();
   check('the toolbar formats the right side', (await right.locator('.ProseMirror strong').count()) === 1 && (await left.locator('.ProseMirror strong').count()) === 0);
   await page.keyboard.press('Control+f');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Find'); // the find box takes the cursor a moment after opening
   await page.keyboard.type('flood');
   check('Ctrl+F searches the right side', (await page.locator('.find-count').innerText()).endsWith('of 1') && (await right.locator('.find-match').count()) === 1,
     `${await page.locator('.find-count').innerText()} | find=${await page.getByLabel('Find', { exact: true }).inputValue()} | right=${await right.locator('.find-match').count()} left=${await left.locator('.find-match').count()} | ${await right.locator('.ProseMirror').innerText()}`);

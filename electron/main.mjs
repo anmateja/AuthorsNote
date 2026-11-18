@@ -192,6 +192,8 @@ function buildMenu() {
         { label: '&Home', accelerator: 'CmdOrCtrl+H', click: send('home') },
         { label: '&Metrics', accelerator: 'CmdOrCtrl+M', click: send('metrics') },
         { type: 'separator' },
+        { label: '&Focus mode', accelerator: 'CmdOrCtrl+Shift+F', click: send('focus') },
+        { type: 'separator' },
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
         { type: 'separator' },
         { role: 'togglefullscreen' },

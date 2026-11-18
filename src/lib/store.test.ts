@@ -165,6 +165,19 @@ describe('settings', () => {
     });
   });
 
+  it('remembers typewriter mode, which starts off', async () => {
+    expect(store.getState().settings.typewriterMode).toBe(false);
+    store.actions.setTypewriterMode(true);
+    await startApp();
+    expect(store.getState().settings.typewriterMode).toBe(true);
+    store.actions.setTypewriterMode(false);
+    await startApp();
+    expect(store.getState().settings.typewriterMode).toBe(false);
+    localStorage.setItem('nanowriter:settings', JSON.stringify({ typewriterMode: 'yes' }));
+    await startApp();
+    expect(store.getState().settings.typewriterMode).toBe(false); // only a real true counts
+  });
+
   it('remembers the side by side widths, within limits', async () => {
     expect(store.getState().settings.splitRatio).toBe(0.5);
     store.actions.setSplitRatio(0.35);

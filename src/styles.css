@@ -568,3 +568,36 @@ main { flex: 1; display: flex; flex-direction: column; }
   .write-page.split .pane:not(.active), .split-divider { display: none !important; }
   .panes { display: block; }
 }
+
+/*
+ * Focus mode (Write.tsx): the page and nothing else. The toolbar, headers and
+ * status bar aren't drawn at all; the top bar is hidden here, and only the
+ * active side of a split shows. Typewriter mode adds space above and below, so
+ * the first and last lines can reach the middle of the screen too.
+ */
+.app:has(.write-page.focus) :is(.topbar, .banner.update) { display: none; }
+.write-page.focus .pane:not(.active), .write-page.focus .split-divider { display: none; }
+.write-page.split.focus .pane.active { flex: 1 1 100%; }
+.write-page.focus.typewriter .paper-scroll { padding-top: 45vh; padding-bottom: 55vh; }
+.focus-banner {
+  position: fixed; top: 52px; left: 50%; transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: flex-start; gap: 12px; width: min(560px, calc(100vw - 32px)); padding: 12px 14px;
+  border-color: var(--accent); box-shadow: 0 8px 24px rgba(0, 0, 0, .2); font-size: 14px; line-height: 1.45;
+}
+.focus-banner p { margin: 4px 0 0; color: var(--text-2); }
+.focus-controls { position: fixed; top: 12px; right: 16px; z-index: 55; display: flex; align-items: center; gap: 4px; opacity: .4; transition: opacity .15s; }
+.focus-controls:hover, .focus-controls:focus-within { opacity: 1; }
+.focus-chip {
+  padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  color: var(--text-2); font-size: 12px; cursor: pointer;
+}
+.focus-chip.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.focus-info { position: relative; display: inline-flex; }
+.focus-tooltip {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 61; width: 300px; padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+  font-size: 13px; line-height: 1.45; color: var(--text);
+  visibility: hidden; opacity: 0; transition: opacity .15s; pointer-events: none;
+}
+.focus-info:hover .focus-tooltip, .focus-info:focus-within .focus-tooltip { visibility: visible; opacity: 1; }
+@media print { .focus-banner, .focus-controls { display: none; } }

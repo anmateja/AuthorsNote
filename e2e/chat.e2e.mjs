@@ -131,6 +131,7 @@ try {
   check('Ctrl+Z undoes the edit', (await chat.locator('.chat-text').first().innerText()) === 'are you coming back?');
 
   await page.keyboard.press('Control+f');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Find'); // the find box takes the cursor a moment after opening
   await page.keyboard.type('coming');
   check('find looks inside chats', (await page.locator('.find-count').innerText()).endsWith('of 1'));
   await page.keyboard.press('Escape');
