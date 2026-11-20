@@ -81,13 +81,16 @@ export function ChatDialog({ initial, editing, onSave, onDelete, onClose }: {
           </label>
           <label className="field">
             <span>Whose phone? Their messages go on the right</span>
-            <select className="setting-select" value={names.includes(chat.owner) ? chat.owner : ''}
+            <select className="setting-select" aria-describedby="chat-side-help" value={names.includes(chat.owner) ? chat.owner : ''}
               onChange={(e) => setChat({ ...chat, owner: e.target.value })}>
               <option value="">No one: all on the left</option>
               {names.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
           </label>
         </div>
+        <p className="muted setting-help" id="chat-side-help">
+          To put messages on the right, type the sender's name on each message below, then choose that name under "Whose phone?".
+        </p>
 
         <ol className="chat-rows" ref={listRef}>
           {chat.messages.map((m, i) => (

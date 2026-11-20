@@ -209,6 +209,15 @@ describe('Write page', () => {
       expect(chatButton()).toHaveAttribute('aria-pressed', 'true'); // the cursor is in the chat now
     });
 
+    it('explains how to put messages on the right', async () => {
+      await openDoc();
+      await act2(() => chatButton().click());
+      const dialog = screen.getByRole('dialog', { name: 'Text messages' });
+      const help = within(dialog).getByText(/To put messages on the right/);
+      expect(help).toHaveTextContent('type the sender\'s name');
+      expect(within(dialog).getByLabelText(/Whose phone/)).toHaveAccessibleDescription(help.textContent!);
+    });
+
     it('turns selected "Name: text" lines into a chat', async () => {
       const { editor } = await openDoc();
       await act2(() => { editor.commands.setContent('<p>Reiya: hi</p><p>Mara: hey</p>', { emitUpdate: true }); });
