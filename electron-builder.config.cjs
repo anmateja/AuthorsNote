@@ -41,13 +41,13 @@ module.exports = {
     { ext: 'nwd', name: 'AuthorsNote document', description: 'AuthorsNote document', role: 'Editor' },
   ],
   // Where releases are published, and where the installed app looks for updates
-  // (written into the app as resources/app-update.yml). A separate public repo,
-  // so the source code can stay private while anyone can download updates.
+  // (written into the app as resources/app-update.yml). This is the code repo itself, which
+  // has to be public before the first release is published: the updater can't sign in to read a private repo.
   publish: [
     {
       provider: 'github',
       owner: env.NW_RELEASE_OWNER || 'anmateja',
-      repo: env.NW_RELEASE_REPO || 'nano-writer-releases',
+      repo: env.NW_RELEASE_REPO || 'AuthorsNote',
       // Releases start as drafts: nobody gets an update until you press Publish on GitHub.
       releaseType: 'draft',
     },
