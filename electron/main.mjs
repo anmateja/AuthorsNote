@@ -14,8 +14,16 @@ import { setupUpdates } from './updates.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
-const DOC_FILTER = { name: 'NaNo Writer document', extensions: [DOC_EXT] };
-const DATA_FILTER = { name: 'NaNo Writer data', extensions: ['json'] };
+const DOC_FILTER = { name: 'AuthorsNote document', extensions: [DOC_EXT] };
+const DATA_FILTER = { name: 'AuthorsNote data', extensions: ['json'] };
+
+// The app's name, which Windows file and message dialogs use as their title. It comes from
+// package.json ("nano-writer"), and the saved settings and word counts live in a folder named
+// after that, so keep pointing at that folder after changing the name.
+const userDataDir = app.getPath('userData');
+app.setName('AuthorsNote');
+app.setPath('userData', userDataDir);
+app.setAppUserModelId('com.authorsnote.app');
 
 /** @type {BrowserWindow | null} */
 let win = null;
@@ -68,7 +76,8 @@ function createWindow() {
     height: 860,
     minWidth: 720,
     minHeight: 500,
-    title: 'NaNo Writer',
+    title: 'AuthorsNote',
+    icon: path.join(here, 'icon.png'),
     autoHideMenuBar: false,
     webPreferences: {
       preload: path.join(here, 'preload.cjs'),
@@ -208,7 +217,17 @@ function buildMenu() {
 /** Paths the user picked in the export dialog and that haven't been written yet. */
 const approvedExports = new Set();
 
-const defaultDocsDir = () => path.join(app.getPath('documents'), 'NaNo Writer');
+/**
+ * Where new documents go: Documents\AuthorsNote. The app used to be called NaNo Writer, so a
+ * Documents\NaNo Writer folder that's already there keeps being used (its documents are
+ * found by their saved paths, so moving them would break that).
+ */
+const defaultDocsDir = () => {
+  const docs = app.getPath('documents');
+  const next = path.join(docs, 'AuthorsNote');
+  const old = path.join(docs, 'NaNo Writer');
+  return !existsSync(next) && existsSync(old) ? old : next;
+};
 
 const dialogDir = (dir) => (dir && existsSync(dir) ? dir : defaultDocsDir());
 
@@ -370,7 +389,7 @@ function registerIpc() {
     });
     if (r.canceled || !r.filePaths.length) return null;
     const file = r.filePaths[0];
-    if ((await fs.stat(file)).size > 20 * 1024 * 1024) throw new Error('That file is too large to be a NaNo Writer data file.');
+    if ((await fs.stat(file)).size > 20 * 1024 * 1024) throw new Error('That file is too large to be an AuthorsNote data file.');
     return { path: file, text: await fs.readFile(file, 'utf8') };
   });
 

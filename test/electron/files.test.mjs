@@ -192,8 +192,8 @@ describe('projects', () => {
   });
 
   it('refuses to act on a folder that is not a project', async () => {
-    await expect(renameProjectDir(dir, 'New')).rejects.toThrow('Not a NaNo Writer project folder');
-    await expect(dissolveProjectDir(dir)).rejects.toThrow('Not a NaNo Writer project folder');
+    await expect(renameProjectDir(dir, 'New')).rejects.toThrow('Not an AuthorsNote project folder');
+    await expect(dissolveProjectDir(dir)).rejects.toThrow('Not an AuthorsNote project folder');
     expect(() => assertProjectDir('relative/path')).toThrow();
   });
 });

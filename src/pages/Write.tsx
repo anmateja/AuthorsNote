@@ -132,7 +132,7 @@ function MissingFile({ doc }: { doc: WritingDoc }) {
       <div className="card">
         <h1 className="page-title">Can't find "{doc.title}"</h1>
         <p className="muted">
-          The file was moved, renamed or deleted outside NaNo Writer. It was last saved at:
+          The file was moved, renamed or deleted outside AuthorsNote. It was last saved at:
         </p>
         <div className="path-box"><Icon name="file" /> <span>{doc.filePath}</span></div>
         <div className="setting-actions">

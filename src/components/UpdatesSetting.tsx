@@ -25,7 +25,7 @@ export function UpdatesSetting() {
       <h2 className="section-title">Updates</h2>
       <div className="setting">
         <div>
-          <div className="setting-label">NaNo Writer {status.currentVersion}</div>
+          <div className="setting-label">AuthorsNote {status.currentVersion}</div>
           <p className={`setting-help ${status.state === 'error' ? 'setting-warning' : 'muted'}`} role="status">
             {describe(status)}
           </p>

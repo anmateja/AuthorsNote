@@ -11,7 +11,7 @@ describe('serializeMetrics / parseMetrics', () => {
 
   it.each([
     ['not json at all', "isn't valid JSON"],
-    ['{"format":"something-else"}', "isn't a NaNo Writer data file"],
+    ['{"format":"something-else"}', "isn't an AuthorsNote data file"],
     ['{"format":"nanowriter-data","version":2}', 'newer version'],
   ])('rejects %s', (text, message) => {
     expect(() => parseMetrics(text)).toThrow(message);
@@ -72,6 +72,6 @@ describe('planMerge keeps the larger number', () => {
 
 describe('metricsFileName', () => {
   it('includes the date', () => {
-    expect(metricsFileName(new Date(2026, 0, 5))).toBe('NaNo Writer data 2026-01-05.json');
+    expect(metricsFileName(new Date(2026, 0, 5))).toBe('AuthorsNote data 2026-01-05.json');
   });
 });

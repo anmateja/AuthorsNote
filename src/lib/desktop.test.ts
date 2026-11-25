@@ -10,7 +10,7 @@ describe('.nwd files', () => {
   });
 
   it('reject other JSON', () => {
-    expect(() => parseDoc('{"hello":1}')).toThrow("isn't a NaNo Writer document");
+    expect(() => parseDoc('{"hello":1}')).toThrow("isn't an AuthorsNote document");
     expect(() => parseDoc('{"format":"nanowriter","content":{"type":"nope"}}')).toThrow();
   });
 
@@ -28,7 +28,7 @@ describe('project.json', () => {
   });
 
   it('rejects other JSON', () => {
-    expect(() => parseProject('{"name":"x"}')).toThrow("isn't a NaNo Writer project");
+    expect(() => parseProject('{"name":"x"}')).toThrow("isn't an AuthorsNote project");
   });
 });
 

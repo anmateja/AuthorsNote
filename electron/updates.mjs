@@ -42,7 +42,7 @@ function friendlyError(err) {
     return 'No updates have been published yet.';
   }
   if (/not signed by the application owner|publisherName/i.test(text)) {
-    return "The update wasn't signed by NaNo Writer's publisher, so it wasn't installed.";
+    return "The update wasn't signed by AuthorsNote's publisher, so it wasn't installed.";
   }
   return `Update check failed: ${text.split('\n')[0]}`;
 }

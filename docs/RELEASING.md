@@ -135,7 +135,7 @@ change), existing users would need to download and reinstall manually once.
    ```
    Or, before signing is set up: `npm run desktop:release -- --unsigned`.
 4. **Publish it.** Open `https://github.com/anmateja/nano-writer-releases/releases`. You'll see a
-   **Draft** with three files: `NaNo-Writer-Setup-0.2.0.exe`, its `.blockmap`, and `latest.yml`.
+   **Draft** with three files: `AuthorsNote-Setup-0.2.0.exe`, its `.blockmap`, and `latest.yml`.
    Click the pencil icon, write a few lines about what's new, and click **Publish release**.
    Until you do, nobody gets the update.
 5. **Push the version commit and tag:**
@@ -144,10 +144,10 @@ change), existing users would need to download and reinstall manually once.
    ```
 
 Installed apps check 10 seconds after starting and every 4 hours, download the update in the
-background, and show "NaNo Writer 0.2.0 is ready to install". It installs when the user clicks
+background, and show "AuthorsNote 0.2.0 is ready to install". It installs when the user clicks
 **Restart now**, or the next time they quit.
 
-New users download the installer (`NaNo-Writer-Setup-<version>.exe`) from the releases page.
+New users download the installer (`AuthorsNote-Setup-<version>.exe`) from the releases page.
 Never delete `latest.yml` from a published release: it's how installed apps find updates.
 
 ---
@@ -158,8 +158,8 @@ You can rehearse an update on your own computer:
 
 1. Build a "newer" version into a folder, e.g.
    `npx electron-builder --config electron-builder.config.cjs --win --publish never -c.extraMetadata.version=0.9.0 -c.directories.output=C:\update-test`
-2. In that folder, rename `NaNo Writer Setup 0.9.0.exe` (and its `.blockmap`) to use dashes:
-   `NaNo-Writer-Setup-0.9.0.exe`. That's the name `latest.yml` expects.
+2. In that folder, rename `AuthorsNote Setup 0.9.0.exe` (and its `.blockmap`) to use dashes:
+   `AuthorsNote-Setup-0.9.0.exe`. That's the name `latest.yml` expects.
 3. Serve the folder, e.g. `npx http-server C:\update-test -p 8090`.
 4. In the `nano-writer` folder, create `dev-app-update.yml` (git-ignored):
    ```yaml

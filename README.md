@@ -1,4 +1,4 @@
-# NaNo Writer
+# AuthorsNote
 
 A NaNoWriMo writing app: a word processor that tracks how many words you write each day.
 Built with Vite, React and TypeScript. The same code runs in two ways:
@@ -33,7 +33,7 @@ because they live in the browser's storage, not in the site's files.
 |---|---|
 | `npm run desktop:dev` | Runs the desktop app against the Vite dev server (changes reload instantly) |
 | `npm run desktop:start` | Builds, then runs the desktop app as it will ship |
-| `npm run desktop:dist` | Builds the installer locally: `release/NaNo Writer Setup <version>.exe` (signed only if signing is set up) |
+| `npm run desktop:dist` | Builds the installer locally: `release/AuthorsNote Setup <version>.exe` (signed only if signing is set up) |
 | `npm run desktop:release` | Builds, signs and uploads a release that installed apps update to. See [docs/RELEASING.md](docs/RELEASING.md) |
 
 Don't host the output of `desktop:build` (which `desktop:start` and `desktop:dist` run) as a
@@ -54,7 +54,7 @@ the desktop app, and the other way round. To move things across:
 What's different on the desktop:
 
 - **New documents are saved straight away** as a file in the default folder:
-  `Documents\NaNo Writer`, or the folder chosen in **Settings**. The file is named after the
+  `Documents\AuthorsNote`, or the folder chosen in **Settings**. (The app used to be called NaNo Writer, and a `Documents\NaNo Writer` folder that already exists keeps being used.) The file is named after the
   title, and renaming the title renames the file (until you use *Save as*).
 - **Every open, save and export uses the Windows file dialogs**, which start in the last folder
   you used. Export picks the format from the dialog's *Save as type* list.
@@ -70,19 +70,19 @@ What's different on the desktop:
   every 4 hours, downloads it in the background, and offers *Restart now*. Otherwise it installs
   the next time you quit. Settings shows the version and has *Check for updates*. Publishing
   updates (and code signing) is explained in [docs/RELEASING.md](docs/RELEASING.md).
-- Double-clicking a `.nwd` file opens it in NaNo Writer (after installing).
+- Double-clicking a `.nwd` file opens it in AuthorsNote (after installing).
 - **Removing documents:** on Home, *Remove from list* takes a document off your list and leaves
   its file where it is (open it again any time with *Open document*). *Delete* moves the file
   to the Recycle Bin. Neither changes your daily word counts.
 - Daily word counts, goals and settings are stored in the app's profile folder
-  (`%APPDATA%\nano-writer`), not in the documents. Use *Export data* in Settings to back them up.
+  (`%APPDATA%\nano-writer`, which keeps its old name so existing data still loads), not in the documents. Use *Export data* in Settings to back them up.
 
 ## Backing up and moving your data
 
 *Settings → Your data* has **Export data** and **Import data**, in both versions.
 
 - **Export data** saves your daily word counts and monthly goals to
-  `NaNo Writer data <date>.json`. It doesn't include documents, per-project word counts, or
+  `AuthorsNote data <date>.json`. It doesn't include documents, per-project word counts, or
   preferences such as the week start day.
 - **Import data** shows a summary (days added, days raised, days kept, total before and after) and
   asks before changing anything. It merges rather than replaces: **for each day, the larger of the

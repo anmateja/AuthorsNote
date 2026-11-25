@@ -101,7 +101,7 @@ export function serializeDoc(doc: { title: string; content: JSONContent; wordCou
 export function parseDoc(text: string): Omit<DocFile, 'format' | 'version'> {
   const data = JSON.parse(text) as Partial<DocFile>;
   if (data.format !== 'nanowriter' || !data.content || data.content.type !== 'doc') {
-    throw new Error("This isn't a NaNo Writer document.");
+    throw new Error("This isn't an AuthorsNote document.");
   }
   return {
     title: data.title ?? 'Untitled document',
@@ -112,9 +112,9 @@ export function parseDoc(text: string): Omit<DocFile, 'format' | 'version'> {
   };
 }
 
-/** "C:\Users\me\Documents\NaNo Writer\Chapter 1.nwd" → "Chapter 1.nwd" */
+/** "C:\Users\me\Documents\AuthorsNote\Chapter 1.nwd" → "Chapter 1.nwd" */
 export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-/** "C:\Users\me\Documents\NaNo Writer\Chapter 1.nwd" → "C:\Users\me\Documents\NaNo Writer" */
+/** "C:\Users\me\Documents\AuthorsNote\Chapter 1.nwd" → "C:\Users\me\Documents\AuthorsNote" */
 export const dirName = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
 
 // ---------- project.json ----------
@@ -135,7 +135,7 @@ export function serializeProject(p: ProjectFile): string {
 
 export function parseProject(text: string): ProjectFile {
   const data = JSON.parse(text) as Partial<ProjectFile> & { format?: string };
-  if (data.format !== 'nanowriter-project' || !data.id) throw new Error("This isn't a NaNo Writer project.");
+  if (data.format !== 'nanowriter-project' || !data.id) throw new Error("This isn't an AuthorsNote project.");
   return {
     id: data.id,
     name: data.name ?? 'Untitled project',

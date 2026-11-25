@@ -49,10 +49,10 @@ try {
   let { app, page } = await launch();
   check('profile is isolated', (await app.evaluate(({ app: a }) => a.getPath('userData'))) === profile);
 
-  // New document → file in Documents\NaNo Writer
+  // New document → file in Documents\AuthorsNote
   await page.getByText('New document', { exact: true }).click();
   await page.waitForSelector('.ProseMirror');
-  const defaultDir = path.join(documents, 'NaNo Writer');
+  const defaultDir = path.join(documents, 'AuthorsNote');
   const untitled = path.join(defaultDir, 'Untitled document.nwd');
   check('new document saved in default folder', fs.existsSync(untitled), untitled);
 

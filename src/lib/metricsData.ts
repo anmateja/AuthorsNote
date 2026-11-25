@@ -32,7 +32,7 @@ export function serializeMetrics(m: Metrics): string {
 
 export const metricsFileName = (date = new Date()) => {
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `NaNo Writer data ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.json`;
+  return `AuthorsNote data ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}.json`;
 };
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -45,13 +45,13 @@ export function parseMetrics(text: string): Metrics & { skipped: number } {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error("This file isn't a NaNo Writer data file (it isn't valid JSON).");
+    throw new Error("This file isn't an AuthorsNote data file (it isn't valid JSON).");
   }
   if (data?.format !== 'nanowriter-data') {
-    throw new Error("This file isn't a NaNo Writer data file. Use one made with Export data.");
+    throw new Error("This file isn't an AuthorsNote data file. Use one made with Export data.");
   }
   if (data.version !== 1) {
-    throw new Error('This data file was made by a newer version of NaNo Writer.');
+    throw new Error('This data file was made by a newer version of AuthorsNote.');
   }
   let skipped = 0;
   const pick = (obj: unknown, keyRe: RegExp) => {

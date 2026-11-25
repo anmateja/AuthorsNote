@@ -23,7 +23,7 @@ try {
   }, path.join(root, 'Documents'));
   const page = await app.firstWindow();
   await page.waitForSelector('.topbar');
-  const dir = path.join(root, 'Documents', 'NaNo Writer');
+  const dir = path.join(root, 'Documents', 'AuthorsNote');
   const rows = () => page.locator('.doc-list li').allInnerTexts();
   const today = async () => (await page.locator('.stat').first().innerText()).split('\n')[1];
   const dialogs = [];

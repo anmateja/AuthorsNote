@@ -262,7 +262,7 @@ async function toDocx(doc: WritingDoc): Promise<Blob> {
   const children = docxBlocks(doc.content.content, ctx, {}, format);
   const d = new Document({
     title: doc.title,
-    creator: 'NaNo Writer',
+    creator: 'AuthorsNote',
     styles: {
       default: { document: { run: { font: firstFont(format?.layout?.font) ?? 'Times New Roman', size: (format?.layout?.fontSizePt ?? 12) * 2 } } },
     },
@@ -462,7 +462,7 @@ async function toOdt(doc: WritingDoc): Promise<Blob> {
   const content = `<?xml version="1.0" encoding="UTF-8"?>
 <office:document-content ${ODF_NS}><office:automatic-styles>${w.automaticStyles()}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`;
   const meta = `<?xml version="1.0" encoding="UTF-8"?>
-<office:document-meta ${ODF_NS}><office:meta><dc:title>${xmlEscape(doc.title)}</dc:title><meta:generator>NaNo Writer</meta:generator><dc:date>${new Date().toISOString()}</dc:date></office:meta></office:document-meta>`;
+<office:document-meta ${ODF_NS}><office:meta><dc:title>${xmlEscape(doc.title)}</dc:title><meta:generator>AuthorsNote</meta:generator><dc:date>${new Date().toISOString()}</dc:date></office:meta></office:document-meta>`;
   const manifest = `<?xml version="1.0" encoding="UTF-8"?>
 <manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">
 <manifest:file-entry manifest:full-path="/" manifest:version="1.3" manifest:media-type="application/vnd.oasis.opendocument.text"/>

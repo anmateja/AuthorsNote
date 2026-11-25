@@ -12,7 +12,7 @@ export function UpdateBanner() {
   return (
     <div className="banner update" role="status">
       <span>
-        <strong>NaNo Writer {status.version}</strong> is ready to install. Your work is saved before restarting.
+        <strong>AuthorsNote {status.version}</strong> is ready to install. Your work is saved before restarting.
       </span>
       <span className="banner-actions">
         <button

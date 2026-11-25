@@ -12,7 +12,7 @@ const JSZip = req('jszip');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nw-projects-'));
 const profile = path.join(root, 'p');
 const documents = path.join(root, 'Documents');
-const defaultDir = path.join(documents, 'NaNo Writer');
+const defaultDir = path.join(documents, 'AuthorsNote');
 const recycle = path.join(root, 'RecycleBin');
 const results = [];
 const check = (n, ok, d = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  ${n}${d ? `  (${d})` : ''}`);
