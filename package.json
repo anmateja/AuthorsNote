@@ -1,5 +1,6 @@
 {
   "name": "nano-writer",
+  "license": "GPL-3.0-only",
   "private": true,
   "version": "0.1.0",
   "description": "A NaNoWriMo word processor that tracks daily word counts.",

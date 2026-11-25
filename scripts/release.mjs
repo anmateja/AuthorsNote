@@ -52,7 +52,7 @@ run('npm run desktop:build');
 run('npx electron-builder --config electron-builder.config.cjs --win --publish always');
 
 const owner = process.env.NW_RELEASE_OWNER || 'anmateja';
-const repo = process.env.NW_RELEASE_REPO || 'nano-writer-releases';
+const repo = process.env.NW_RELEASE_REPO || 'AuthorsNote';
 console.log(`
 ✔ Uploaded AuthorsNote ${version} as a DRAFT release.
 
