@@ -184,6 +184,10 @@ Readers who turn off creator styles see each message as `Name: message (time)`.
 
 The old binary `.doc` format and Apple `.pages` files aren't supported. Save them as `.docx` first.
 
+## Contributing
+
+AuthorsNote is open source and maintained by one person in spare time. Bug reports and small pull requests are welcome. For anything bigger, such as a new feature or a redesign, please open an issue first so we can agree on it before you spend time on it. Run `npm run typecheck` and `npm test` before sending a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) has the details. To report a security problem privately, see [SECURITY.md](SECURITY.md).
+
 ## Licence
 
 AuthorsNote is free software under the [GNU General Public License v3.0](LICENSE): you can use, change and share it, and anyone who shares a changed version has to share its source code under the same licence.
