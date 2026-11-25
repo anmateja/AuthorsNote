@@ -164,6 +164,6 @@ describe('importing word counts', () => {
     const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
     renderAt(<Settings />);
     importFile(new File(['{"hello":1}'], 'other.json'));
-    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining("isn't a NaNo Writer data file")));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith(expect.stringContaining("isn't an AuthorsNote data file")));
   });
 });

@@ -17,7 +17,18 @@ try {
   await app.evaluate(({ app: a }, d) => a.setPath('documents', d), path.join(root, 'Documents'));
   const page = await app.firstWindow();
   await page.waitForSelector('.topbar');
-  const folder = path.join(root, 'Documents', 'NaNo Writer');
+  const folder = path.join(root, 'Documents', 'AuthorsNote');
+
+  // Windows dialogs are titled with the app's name; the saved data folder must not move with it.
+  check('the app is named AuthorsNote (for dialog titles)', (await app.evaluate(({ app: a }) => a.getName())) === 'AuthorsNote');
+  check('the data folder is still the one given', (await app.evaluate(({ app: a }) => a.getPath('userData'))) === path.join(root, 'p'));
+  check('the window has the AuthorsNote title', (await page.title()) === 'AuthorsNote', await page.title());
+
+  // A Documents\NaNo Writer folder from before the rename keeps being used, until there's a new one.
+  fs.mkdirSync(path.join(root, 'Documents', 'NaNo Writer'), { recursive: true });
+  check('an existing NaNo Writer folder is still the default', (await page.evaluate(() => window.desktop.defaultDocsDir())) === path.join(root, 'Documents', 'NaNo Writer'));
+  fs.rmdirSync(path.join(root, 'Documents', 'NaNo Writer'));
+  check('otherwise the default is Documents\\AuthorsNote', (await page.evaluate(() => window.desktop.defaultDocsDir())) === folder);
 
   await page.getByRole('button', { name: 'New', exact: true }).dblclick();
   await page.waitForSelector('.ProseMirror');

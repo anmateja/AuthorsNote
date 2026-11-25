@@ -47,7 +47,7 @@ const pendingWrite = (file) => queues.get(file) ?? Promise.resolve();
 
 export function assertDocPath(p) {
   if (typeof p !== 'string' || !path.isAbsolute(p) || path.extname(p).toLowerCase() !== `.${DOC_EXT}`) {
-    throw new Error(`Not a NaNo Writer document path: ${p}`);
+    throw new Error(`Not an AuthorsNote document path: ${p}`);
   }
 }
 
@@ -92,7 +92,7 @@ export const isProjectDir = (dir) => path.isAbsolute(dir) && existsSync(path.joi
 
 /** Project operations only ever touch folders that really are projects. */
 export function assertProjectDir(dir) {
-  if (typeof dir !== 'string' || !isProjectDir(dir)) throw new Error(`Not a NaNo Writer project folder: ${dir}`);
+  if (typeof dir !== 'string' || !isProjectDir(dir)) throw new Error(`Not an AuthorsNote project folder: ${dir}`);
 }
 
 // ---------- documents ----------

@@ -52,7 +52,7 @@ function Layout() {
   return (
     <div className="app">
       <header className="topbar">
-        <NavLink to="/" className="brand">NaNo<span>Writer</span></NavLink>
+        <NavLink to="/" className="brand">Authors<span>Note</span></NavLink>
         <nav>
           <NavLink to="/" end><Icon name="home" /> <span>Home</span></NavLink>
           <NavLink to="/metrics"><Icon name="chart" /> <span>Metrics</span></NavLink>

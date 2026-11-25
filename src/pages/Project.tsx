@@ -40,7 +40,7 @@ function MissingFolder({ project }: { project: ProjectType }) {
     <div className="page">
       <div className="card">
         <h1 className="page-title">Can't find "{project.name}"</h1>
-        <p className="muted">The folder was moved, renamed or deleted outside NaNo Writer. It was last at:</p>
+        <p className="muted">The folder was moved, renamed or deleted outside AuthorsNote. It was last at:</p>
         <div className="path-box"><Icon name="folder" /> <span>{project.dirPath}</span></div>
         <div className="setting-actions">
           <button className="btn primary" onClick={() => actions.openProjectFolder().catch(report("Couldn't open the folder"))}>

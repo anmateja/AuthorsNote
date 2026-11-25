@@ -28,8 +28,8 @@ const signing =
 
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
-  appId: 'com.nanowriter.app',
-  productName: 'NaNo Writer',
+  appId: 'com.authorsnote.app',
+  productName: 'AuthorsNote',
   directories: { output: 'release' },
   files: ['dist/**/*', 'electron/**/*', 'package.json'],
   win: {
@@ -38,7 +38,7 @@ module.exports = {
   },
   nsis: { oneClick: false, allowToChangeInstallationDirectory: true, perMachine: false },
   fileAssociations: [
-    { ext: 'nwd', name: 'NaNo Writer document', description: 'NaNo Writer document', role: 'Editor' },
+    { ext: 'nwd', name: 'AuthorsNote document', description: 'AuthorsNote document', role: 'Editor' },
   ],
   // Where releases are published, and where the installed app looks for updates
   // (written into the app as resources/app-update.yml). A separate public repo,

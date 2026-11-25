@@ -127,7 +127,7 @@ export function Settings() {
               <button className="btn primary" onClick={chooseFolder}>Change…</button>
               {saveDir && <button className="btn" onClick={() => desktop!.showInFolder(saveDir)}>Open folder</button>}
               {settings.defaultSaveDir && (
-                <button className="btn ghost" onClick={() => actions.setDefaultSaveDir(null)}>Use Documents\NaNo Writer</button>
+                <button className="btn ghost" onClick={() => actions.setDefaultSaveDir(null)}>Use the default folder</button>
               )}
             </div>
           </div>

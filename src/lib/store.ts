@@ -64,7 +64,7 @@ export interface Settings {
   countSince: DayKey | null;
   lastEditedId: string | null;
   weekStartsOn: 0 | 1;
-  /** Desktop only: folder new documents are saved in; null means Documents\NaNo Writer. */
+  /** Desktop only: folder new documents are saved in; null means Documents\AuthorsNote. */
   defaultSaveDir: string | null;
   /** Desktop only: the folder the last open/save/export dialog ended up in. */
   lastDir: string | null;
@@ -649,7 +649,7 @@ export const actions = {
     const dir = await desktop.pickFolder(state.settings.lastDir);
     if (!dir) return null;
     const found = await desktop.readProject(dir);
-    if (!found) throw new Error("That folder has no project.json, so it isn't a NaNo Writer project.");
+    if (!found) throw new Error("That folder has no project.json, so it isn't an AuthorsNote project.");
     const file = parseProject(found.data);
     const oldDir = state.projects[file.id]?.dirPath;
     putProject({ ...file, dirPath: dir, status: 'ready' }, { saveFile: false });

@@ -2,7 +2,7 @@
  * Colours. Light is the default. Dark applies when Settings says "Dark"
  * (data-theme="dark" on <html>), or when nothing is chosen and the system is dark.
  *
- * --accent is the brand purple: buttons, the NaNo Writer name, highlights.
+ * --accent is the brand purple: buttons, the AuthorsNote name, highlights.
  * --accent-text is the same purple adjusted so small text stays readable on
  * each background (links, the active toolbar button, icons).
  * --series-1 is the chart and progress-bar colour: the same purple, in both

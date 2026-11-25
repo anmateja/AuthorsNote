@@ -75,7 +75,7 @@ export function Metrics() {
       </div>
       {project && (
         <p className="muted setting-help">
-          Counts the words written in this project's documents since NaNo Writer started tracking projects.
+          Counts the words written in this project's documents since AuthorsNote started tracking projects.
         </p>
       )}
 

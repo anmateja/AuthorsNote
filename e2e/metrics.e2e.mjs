@@ -34,7 +34,7 @@ try {
   const saveOpts = await app.evaluate(() => globalThis.__saveOpts);
   const today = new Date(); const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const exported = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : null;
-  check('Save dialog offers a dated .json name', /NaNo Writer data \d{4}-\d{2}-\d{2}\.json$/.test(saveOpts?.defaultPath) && saveOpts.filters[0].extensions[0] === 'json', saveOpts?.defaultPath);
+  check('Save dialog offers a dated .json name', /AuthorsNote data \d{4}-\d{2}-\d{2}\.json$/.test(saveOpts?.defaultPath) && saveOpts.filters[0].extensions[0] === 'json', saveOpts?.defaultPath);
   check('export writes daily counts', exported?.format === 'nanowriter-data' && exported.daily[key] === 6, JSON.stringify(exported?.daily));
   check('result message shows the path', (await page.locator('.setting-result').innerText()).includes(out));
 
@@ -72,7 +72,7 @@ try {
   page.once('dialog', async (d) => { alertText = d.message(); await d.accept(); });
   await page.getByRole('button', { name: 'Import data…' }).click();
   await wait(500);
-  check('a non-data file is rejected', alertText?.includes("isn't a NaNo Writer data file"), alertText);
+  check('a non-data file is rejected', alertText?.includes("isn't an AuthorsNote data file"), alertText);
 } catch (e) {
   check('test run completed', false, e.stack?.split('\n').slice(0, 3).join(' / '));
 } finally {

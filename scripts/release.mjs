@@ -41,7 +41,7 @@ if (unsigned) {
 const git = (...args) => spawnSync('git', args, { encoding: 'utf8' }).stdout.trim();
 if (git('status', '--porcelain')) fail('You have uncommitted changes. Commit them first, so the release matches the code.');
 const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
-console.log(`\nReleasing NaNo Writer ${version} (${unsigned ? 'UNSIGNED' : 'signed'})\n`);
+console.log(`\nReleasing AuthorsNote ${version} (${unsigned ? 'UNSIGNED' : 'signed'})\n`);
 
 // ---------- build and publish ----------
 const run = (cmd) => {
@@ -54,7 +54,7 @@ run('npx electron-builder --config electron-builder.config.cjs --win --publish a
 const owner = process.env.NW_RELEASE_OWNER || 'anmateja';
 const repo = process.env.NW_RELEASE_REPO || 'nano-writer-releases';
 console.log(`
-✔ Uploaded NaNo Writer ${version} as a DRAFT release.
+✔ Uploaded AuthorsNote ${version} as a DRAFT release.
 
 Next: open https://github.com/${owner}/${repo}/releases, check the draft, and click
 "Publish release". Installed apps pick it up within a few hours (or at their next start).
