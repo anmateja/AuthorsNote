@@ -184,6 +184,10 @@ Readers who turn off creator styles see each message as `Name: message (time)`.
 
 The old binary `.doc` format and Apple `.pages` files aren't supported. Save them as `.docx` first.
 
+## Website
+
+`site/` is the project's website: plain HTML and CSS with no build step, so it can be hosted anywhere that serves static files. To preview it, run `npx vite site`. Its screenshots (`site/images/`) are of the browser version with made-up writing, so retake them if the interface changes a lot. The "Try it in your browser" buttons link to `app/`, where the web version is meant to be hosted, and "Download" links to the latest release on GitHub.
+
 ## Contributing
 
 AuthorsNote is open source and maintained by one person in spare time. Bug reports and small pull requests are welcome. For anything bigger, such as a new feature or a redesign, please open an issue first so we can agree on it before you spend time on it. Run `npm run typecheck` and `npm test` before sending a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) has the details. To report a security problem privately, see [SECURITY.md](SECURITY.md).
