@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import { toDayKey } from './dates';
 
 /**
  * Version history: named versions the writer saves, and recovery points the app
@@ -21,6 +22,18 @@ export const VERSION_ID = /^[a-z0-9-]{1,64}$/;
 
 export type VersionKind = 'saved' | 'recovery';
 
+/** A recovery point is saved once the writer has paused for this long after a change. */
+export const IDLE_MS = 10 * 60 * 1000;
+
+/** Why the app saved a recovery point. These are shown to the writer as its name. */
+export const RECOVERY_REASONS = {
+  opened: 'When you opened this document',
+  idle: 'When you stopped writing',
+  closed: 'When you closed this document',
+  replaceAll: 'Before Replace all',
+  deletion: 'Before a large deletion',
+};
+
 export interface VersionMeta {
   schemaVersion: number;
   id: string;
@@ -41,6 +54,8 @@ export interface VersionMeta {
   excerpt: string;
   /** The excerpt is text that was removed, because nothing was added there. */
   excerptRemoved: boolean;
+  /** The size of the compressed snapshot. */
+  bytes?: number;
   /** Times are UTC, in milliseconds since 1970, like the rest of the app. */
   createdAt: number;
   updatedAt: number;
@@ -162,6 +177,46 @@ export function describeChange(previous: JSONContent | null, current: JSONConten
   return { location, excerpt: shorten(firstText(removed)), excerptRemoved: !!firstText(removed) };
 }
 
+// ---------- recovery points ----------
+
+/**
+ * Is this much of a drop in words, in one edit, worth a recovery point? It takes
+ * 500 words, or 20% of the document if that's fewer, but never under 100 words,
+ * so trimming a short draft doesn't save one.
+ */
+export function isLargeDeletion(wordsBefore: number, wordsAfter: number): boolean {
+  return wordsBefore - wordsAfter >= Math.max(100, Math.min(500, wordsBefore * 0.2));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
+const RECENT_LIMIT = 20;
+const KEEP_DAILY_MS = 30 * DAY_MS;
+const KEEP_WEEKLY_MS = 12 * WEEK_MS;
+
+/**
+ * The recovery points that have outlived their use. All of the last 24 hours stay,
+ * up to 20. After that it's the newest of each day until 30 days, then the newest
+ * of each week until 12 weeks, then none. Saved versions are never included.
+ */
+export function recoveryPointsToThin(versions: VersionMeta[], now = Date.now()): VersionMeta[] {
+  const points = versions.filter((v) => v.kind === 'recovery' && isLive(v)).sort(newestFirst);
+  const periods = new Set<string>();
+  const firstInPeriod = (period: string) => {
+    if (periods.has(period)) return false;
+    periods.add(period);
+    return true;
+  };
+  let recent = 0;
+  return points.filter((v) => {
+    const age = now - v.createdAt;
+    if (age < DAY_MS) return ++recent > RECENT_LIMIT;
+    if (age < KEEP_DAILY_MS) return !firstInPeriod(toDayKey(new Date(v.createdAt)));
+    if (age < KEEP_WEEKLY_MS) return !firstInPeriod(`week ${Math.floor(v.createdAt / WEEK_MS)}`);
+    return true;
+  });
+}
+
 // ---------- lists ----------
 
 export const newestFirst = (a: VersionMeta, b: VersionMeta) => b.createdAt - a.createdAt;
@@ -189,6 +244,13 @@ export function searchVersions(versions: VersionMeta[], query: string) {
 }
 
 // ---------- wording ----------
+
+/** "340 KB" or "1.2 MB". */
+export function bytesLabel(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024).toLocaleString()} KB`;
+  return `${(bytes / (1024 * 1024)).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
+}
 
 const DATE_FORMAT: Intl.DateTimeFormatOptions = {
   weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',

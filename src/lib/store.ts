@@ -8,7 +8,9 @@ import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProjec
 import {
   decodeSnapshot, describeChange, encodeSnapshot, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
 } from './versions';
-import { createDesktopStore, createIndexedDbStore, type HistoryRef, type VersionStore } from './versionStore';
+import {
+  createDesktopStore, createIndexedDbStore, putMakingRoom, thinRecoveryPoints, type HistoryRef, type VersionStore,
+} from './versionStore';
 
 /**
  * Where a document's content is:
@@ -470,6 +472,24 @@ function versions(): VersionStore {
   return versionStore;
 }
 
+const canStoreVersions = () => !!desktop || typeof indexedDB !== 'undefined';
+
+let askedToPersist = false;
+
+/**
+ * Asks the browser not to clear this site's data under storage pressure. That's
+ * up to the browser, and Firefox asks the writer. It covers the documents too,
+ * since a browser clears a site's data all together.
+ */
+function requestPersistentStorage() {
+  if (desktop || askedToPersist) return;
+  askedToPersist = true;
+  navigator.storage?.persist?.().catch(() => {});
+}
+
+/** A failed recovery point gets one mention until one succeeds again, as they're saved without being asked for. */
+let warnedAboutRecovery = false;
+
 const historyRef = (doc: WritingDoc): HistoryRef | null =>
   doc.historyId ? { historyId: doc.historyId, filePath: doc.filePath } : null;
 
@@ -544,28 +564,45 @@ export const actions = {
   },
 
   /**
-   * Saves a version of the document as it's stored now, so the editor should save
-   * first. Versions are kept apart from the document: if this fails, it throws,
-   * and the document itself carries on saving as normal.
+   * Saves a version of the document as it's stored at this moment, so the editor
+   * should save first, or `content` and `wordCount` can say what to keep instead.
+   * Versions are kept apart from the document: if this fails, it throws, and the
+   * document itself carries on saving as normal.
    *
-   * A recovery point the same as the latest version isn't saved, and gives null.
+   * A recovery point the same as any existing version isn't saved, and gives null.
+   * Nor is one for an empty document with no history, or where versions can't be stored.
    */
-  async saveVersion(id: string, details: { name: string; note?: string; kind?: VersionKind }): Promise<VersionMeta | null> {
+  async saveVersion(id: string, details: {
+    name: string; note?: string; kind?: VersionKind; content?: JSONContent; wordCount?: number;
+  }): Promise<VersionMeta | null> {
     const kind = details.kind ?? 'saved';
     const start = state.docs[id];
     if (!start || start.status === 'loading' || start.status === 'missing') {
       throw new Error("This document isn't open.");
     }
+    const content = details.content ?? start.content;
+    const wordCount = details.wordCount ?? start.wordCount;
+    if (kind === 'recovery' && (!canStoreVersions() || (!start.historyId && !wordCount))) return null;
     // Before the task below, so the ID is saved into the file first.
     if (!start.historyId) updateDoc(id, { historyId: newId() });
     return enqueueFileTask(async () => {
       const ref = requireHistory(id);
-      const doc = state.docs[id];
       const store = versions();
-      const [latest] = await store.list(ref);
-      // An unreadable previous version only costs this entry its description.
-      const previous = latest ? await store.getSnapshot(ref, latest.id).then(decodeSnapshot).catch(() => null) : null;
-      if (kind === 'recovery' && previous && JSON.stringify(previous.content) === JSON.stringify(doc.content)) return null;
+      const existing = await store.list(ref);
+      // An unreadable earlier version only costs this entry its description.
+      const read = (v: VersionMeta) => store.getSnapshot(ref, v.id).then(decodeSnapshot).catch(() => null);
+      if (kind === 'recovery') {
+        const text = JSON.stringify(content);
+        for (const v of existing.filter((e) => e.wordCount === wordCount)) {
+          if (JSON.stringify((await read(v))?.content) === text) return null;
+        }
+      }
+      // An entry describes the change since the one before it in its list, so a
+      // saved version compares with the last saved one, not with recovery points.
+      const latest = kind === 'saved' ? existing.find((v) => v.kind === 'saved') : existing[0];
+      const previous = latest ? await read(latest) : null;
+      const title = state.docs[id].title;
+      const snapshot = await encodeSnapshot(title, content);
       const now = Date.now();
       const meta: VersionMeta = {
         schemaVersion: VERSION_SCHEMA,
@@ -574,15 +611,70 @@ export const actions = {
         kind,
         name: details.name.trim(),
         note: details.note?.trim() ?? '',
-        title: doc.title,
-        wordCount: doc.wordCount,
-        wordDelta: latest ? doc.wordCount - latest.wordCount : null,
-        ...describeChange(previous?.content ?? null, doc.content),
+        title,
+        wordCount,
+        wordDelta: latest ? wordCount - latest.wordCount : null,
+        ...describeChange(previous?.content ?? null, content),
+        bytes: snapshot.length,
         createdAt: now,
         updatedAt: now,
       };
-      await store.put(ref, meta, await encodeSnapshot(doc.title, doc.content));
+      await putMakingRoom(store, ref, meta, snapshot);
+      requestPersistentStorage();
+      // A failure here leaves a few too many recovery points, which the next one tidies up.
+      if (kind === 'recovery') await thinRecoveryPoints(store, ref).catch(() => {});
       return meta;
+    });
+  },
+
+  /**
+   * Saves a recovery point, which the writer didn't ask for and may not be waiting
+   * on, so a failure is mentioned rather than thrown. Gives what saveVersion gives.
+   */
+  async saveRecoveryPoint(id: string, name: string, kept?: { content: JSONContent; wordCount: number }) {
+    const doc = state.docs[id];
+    if (!doc || doc.status === 'loading' || doc.status === 'missing') return null;
+    try {
+      const meta = await actions.saveVersion(id, { name, kind: 'recovery', ...kept });
+      warnedAboutRecovery = false;
+      return meta;
+    } catch (e) {
+      if (state.docs[id] && !warnedAboutRecovery) {
+        warnedAboutRecovery = true;
+        setState({ storageError: `Couldn't save a recovery point, but your document is still saving as normal. ${errorText(e)}` });
+      }
+      return null;
+    }
+  },
+
+  /** How much version history there is, across all documents. */
+  async versionHistoryUsage(): Promise<{ saved: number; recovery: number; bytes: number }> {
+    const usage = { saved: 0, recovery: 0, bytes: 0 };
+    await enqueueFileTask(async () => {
+      for (const doc of Object.values(state.docs)) {
+        const ref = doc.status === 'missing' ? null : historyRef(doc);
+        if (!ref) continue;
+        const store = versions();
+        for (const v of await store.list(ref)) {
+          usage[v.kind] += 1;
+          usage.bytes += v.bytes ?? (await store.getSnapshot(ref, v.id).catch(() => new Uint8Array())).length;
+        }
+      }
+    });
+    return usage;
+  },
+
+  /** Deletes every document's recovery points. Saved versions stay. */
+  async clearRecoveryPoints() {
+    await enqueueFileTask(async () => {
+      for (const doc of Object.values(state.docs)) {
+        const ref = doc.status === 'missing' ? null : historyRef(doc);
+        if (!ref) continue;
+        const store = versions();
+        for (const v of await store.list(ref)) {
+          if (v.kind === 'recovery') await store.remove(ref, v.id);
+        }
+      }
     });
   },
 
@@ -598,10 +690,14 @@ export const actions = {
     return enqueueFileTask(async () => decodeSnapshot(await versions().getSnapshot(requireHistory(id), versionId)));
   },
 
-  /** Changes a version's name and note. What it holds never changes. */
-  async updateVersion(id: string, version: VersionMeta, details: { name: string; note: string }) {
+  /** Changes a version's name and note, or keeps a recovery point as a saved version. What it holds never changes. */
+  async updateVersion(id: string, version: VersionMeta, details: { name: string; note: string; kind?: VersionKind }) {
     await enqueueFileTask(() => versions().update(requireHistory(id), {
-      ...version, name: details.name.trim(), note: details.note.trim(), updatedAt: Date.now(),
+      ...version,
+      name: details.name.trim(),
+      note: details.note.trim(),
+      kind: details.kind ?? version.kind,
+      updatedAt: Date.now(),
     }));
   },
 

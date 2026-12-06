@@ -648,6 +648,7 @@ main { flex: 1; display: flex; flex-direction: column; }
 .version-change, .version-note { margin-top: 6px; color: var(--text-2); overflow-wrap: anywhere; }
 .version-note { font-style: italic; }
 .version-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+.version-safari { margin: 0; font-size: 13px; }
 .version-recovery summary { cursor: pointer; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .version-preview { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-2); border-left: 1px solid var(--border); }
 .version-preview-head {

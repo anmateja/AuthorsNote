@@ -188,11 +188,11 @@ describe('restoring a version', () => {
     expect(getState().docs[id].wordCount).toBe(3);
     expect(screen.getByRole('status')).toHaveTextContent('Ctrl+Z');
 
-    const recovery = await actions.listVersions(id).then((all) => all.filter((v) => v.kind === 'recovery'));
+    const recovery = await actions.listVersions(id).then((all) => all.filter((v) => v.name.startsWith('Before restoring')));
     expect(recovery).toHaveLength(1);
     expect(recovery[0].name).toBe('Before restoring "Three words"');
     expect(JSON.stringify((await actions.readVersion(id, recovery[0].id)).content)).toContain('four five six');
-    expect(panel().getByText('Recovery points (1)')).toBeInTheDocument();
+    expect(panel().getByText('Before restoring "Three words"')).toBeInTheDocument();
   });
 
   it('can be undone and redone in one step, with no change to the counts', async () => {
@@ -253,7 +253,7 @@ describe('restoring a version', () => {
     expect(screen.getByRole('status')).toHaveTextContent("hasn't changed");
     expect(mainEditor().state.doc.textContent).toBe('one two three');
     expect(mainEditor().isEditable).toBe(true);
-    expect((await actions.listVersions(id)).filter((v) => v.kind === 'recovery')).toHaveLength(0);
+    expect((await actions.listVersions(id)).filter((v) => v.name.startsWith('Before restoring'))).toHaveLength(0);
   });
 
   it("doesn't restore if the current text can't be kept first", async () => {

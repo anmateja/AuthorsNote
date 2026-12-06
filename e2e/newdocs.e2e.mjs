@@ -33,7 +33,8 @@ try {
   await page.getByRole('button', { name: 'New', exact: true }).dblclick();
   await page.waitForSelector('.ProseMirror');
   await wait(600);
-  const files = fs.readdirSync(folder).sort();
+  const docFiles = () => fs.readdirSync(folder).filter((f) => f.endsWith('.nwd'));
+  const files = docFiles().sort();
   check('a double-click on New makes two separate files', files.join() === 'Untitled document (2).nwd,Untitled document.nwd', files.join());
 
   // Write different text in each, through the Home list.
@@ -50,7 +51,7 @@ try {
     await page.waitForSelector('.doc-list');
   }
   await wait(600);
-  const saved = fs.readdirSync(folder).map((f) => JSON.stringify(JSON.parse(fs.readFileSync(path.join(folder, f), 'utf8')).content));
+  const saved = docFiles().map((f) => JSON.stringify(JSON.parse(fs.readFileSync(path.join(folder, f), 'utf8')).content));
   check('each file keeps its own text', saved.some((s) => s.includes('text for the first')) && saved.some((s) => s.includes('text for the second')));
 } catch (e) {
   check('test run completed', false, e.stack?.split('\n').slice(0, 3).join(' / '));

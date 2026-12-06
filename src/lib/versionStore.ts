@@ -1,6 +1,8 @@
 import JSZip from 'jszip';
 import type { DesktopApi } from './desktop';
-import { isLive, newestFirst, toTombstone, VERSION_ID, VERSION_SCHEMA, withoutExpired, type VersionMeta } from './versions';
+import {
+  isLive, newestFirst, recoveryPointsToThin, toTombstone, VERSION_ID, VERSION_SCHEMA, withoutExpired, type VersionMeta,
+} from './versions';
 
 /**
  * Where versions are kept. This is the only code that knows: IndexedDB in the
@@ -35,6 +37,38 @@ export interface VersionStore {
   dump(ref: HistoryRef): Promise<Uint8Array>;
   /** Merges a dump back in. For a version in both, the one changed last wins. */
   load(ref: HistoryRef, dump: Uint8Array): Promise<void>;
+}
+
+// ---------- what any store can do ----------
+
+/** A browser's storage or a disk being full, as opposed to anything else going wrong. */
+export function isOutOfSpace(e: unknown): boolean {
+  const { name, message } = (e ?? {}) as { name?: string; message?: string };
+  return name === 'QuotaExceededError' || /ENOSPC|no space left|QuotaExceeded/i.test(message ?? '');
+}
+
+/**
+ * Adds a version. If there's no room, the document's oldest recovery points go
+ * first, one at a time. Saved versions are never removed to make room, so when
+ * only those are left the failure is passed on.
+ */
+export async function putMakingRoom(store: VersionStore, ref: HistoryRef, meta: VersionMeta, snapshot: Uint8Array) {
+  for (;;) {
+    try {
+      await store.put(ref, meta, snapshot);
+      return;
+    } catch (e) {
+      if (!isOutOfSpace(e)) throw e;
+      const oldest = (await store.list(ref)).filter((v) => v.kind === 'recovery').at(-1);
+      if (!oldest) throw e;
+      await store.remove(ref, oldest.id);
+    }
+  }
+}
+
+/** Removes the recovery points past their time. See recoveryPointsToThin. */
+export async function thinRecoveryPoints(store: VersionStore, ref: HistoryRef, now = Date.now()) {
+  for (const version of recoveryPointsToThin(await store.list(ref), now)) await store.remove(ref, version.id);
 }
 
 // ---------- the dump format ----------

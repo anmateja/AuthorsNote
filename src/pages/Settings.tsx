@@ -3,6 +3,7 @@ import { actions, newId, resolveSaveDir, useAppState } from '../lib/store';
 import { desktop, isDesktop } from '../lib/desktop';
 import { Icon } from '../components/Icon';
 import { MetricsTransfer } from '../components/MetricsTransfer';
+import { VersionHistorySetting } from '../components/VersionHistorySetting';
 import { UpdatesSetting } from '../components/UpdatesSetting';
 import { AboutSetting } from '../components/AboutSetting';
 import { CustomFormatDialog } from '../components/CustomFormatDialog';
@@ -138,6 +139,8 @@ export function Settings() {
           </p>
         )}
       </section>
+
+      <VersionHistorySetting />
 
       <MetricsTransfer />
 

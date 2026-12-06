@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react';
 import { actions } from '../lib/store';
 import { fmtNum } from '../lib/dates';
+import { isDesktop } from '../lib/desktop';
 import { searchVersions, versionDate, versionLabel, wordDeltaLabel, type VersionMeta } from '../lib/versions';
 import { Icon } from './Icon';
 import { SaveVersionDialog } from './SaveVersionDialog';
 
-function Entry({ version, previewing, onPreview, onRestore, onEdit, onDelete }: {
+/** Safari can clear a site's data after seven days of browsing without visiting it. */
+const isSafari = () => /^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent);
+
+function Entry({ version, previewing, onPreview, onRestore, onKeep, onEdit, onDelete }: {
   version: VersionMeta;
   previewing: boolean;
   onPreview: () => void;
   onRestore: () => void;
+  /** A recovery point can be kept as a saved version. */
+  onKeep?: () => void;
   /** Saved versions can be renamed and deleted. Recovery points can't. */
   onEdit?: () => void;
   onDelete?: () => void;
@@ -35,6 +41,7 @@ function Entry({ version, previewing, onPreview, onRestore, onEdit, onDelete }: 
       <div className="version-actions">
         <button className="link-btn" aria-label={`Preview ${label}`} onClick={onPreview}>Preview</button>
         <button className="link-btn" aria-label={`Restore ${label}`} onClick={onRestore}>Restore</button>
+        {onKeep && <button className="link-btn" aria-label={`Keep ${label}`} onClick={onKeep}>Keep</button>}
         {onEdit && <button className="link-btn" aria-label={`Rename ${label}`} onClick={onEdit}>Rename</button>}
         {onDelete && <button className="link-btn" aria-label={`Delete ${label}`} onClick={onDelete}>Delete</button>}
       </div>
@@ -60,6 +67,7 @@ export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPrevie
   const [failed, setFailed] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<VersionMeta | null>(null);
+  const [keeping, setKeeping] = useState<VersionMeta | null>(null);
   const [changes, setChanges] = useState(0);
 
   useEffect(() => {
@@ -89,6 +97,12 @@ export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPrevie
         <button className="btn ghost" title="Close versions" aria-label="Close versions" onClick={onClose}><Icon name="close" /></button>
       </div>
       <button className="btn primary" onClick={onSaveNew}>Save version…</button>
+      {!isDesktop && isSafari() && (
+        <p className="muted version-safari">
+          Safari can clear a site's data, including your documents and versions, if you browse for seven days
+          without opening AuthorsNote. Export your work regularly to keep it safe.
+        </p>
+      )}
       {failed ? (
         <p className="muted" role="alert">Version history isn't available: {failed}</p>
       ) : !versions ? (
@@ -135,12 +149,26 @@ export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPrevie
                     previewing={v.id === previewingId}
                     onPreview={() => onPreview(v)}
                     onRestore={() => onRestore(v)}
+                    onKeep={() => setKeeping(v)}
                   />
                 ))}
               </ul>
             </details>
           )}
         </>
+      )}
+      {keeping && (
+        <SaveVersionDialog
+          heading="Keep this recovery point"
+          saveLabel="Keep"
+          existing={versions ?? []}
+          onClose={() => setKeeping(null)}
+          onSave={(details) => {
+            const version = keeping;
+            setKeeping(null);
+            actions.updateVersion(docId, version, { ...details, kind: 'saved' }).then(reload, report("Couldn't keep the recovery point"));
+          }}
+        />
       )}
       {editing && (
         <SaveVersionDialog
