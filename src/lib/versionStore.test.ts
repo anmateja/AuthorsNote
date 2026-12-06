@@ -1,0 +1,202 @@
+import { IDBFactory } from 'fake-indexeddb';
+import JSZip from 'jszip';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createDesktopStore, createIndexedDbStore, type HistoryRef, type VersionStore } from './versionStore';
+import { TOMBSTONE_MS, VERSION_SCHEMA, type VersionMeta } from './versions';
+
+const meta = (id: string, over: Partial<VersionMeta> = {}): VersionMeta => ({
+  schemaVersion: VERSION_SCHEMA, id, historyId: 'h1', kind: 'saved', name: id, note: '', title: 'T', wordCount: 1,
+  wordDelta: null, location: null, excerpt: '', excerptRemoved: false, createdAt: 1000, updatedAt: 1000, ...over,
+});
+const bytes = (...values: number[]) => new Uint8Array(values);
+
+/** The desktop API, with folders held in memory. test/electron covers the real file code. */
+function fakeSidecar() {
+  const indexes = new Map<string, string>();
+  const snapshots = new Map<string, Uint8Array>();
+  return {
+    indexes,
+    snapshots,
+    api: {
+      historyReadIndex: async (f: string) => indexes.get(f) ?? null,
+      historyWriteIndex: async (f: string, data: string) => { indexes.set(f, data); },
+      historyReadSnapshot: async (f: string, id: string) => {
+        const found = snapshots.get(`${f}/${id}`);
+        if (!found) throw new Error('missing');
+        return found;
+      },
+      historyWriteSnapshot: async (f: string, id: string, b: Uint8Array) => { snapshots.set(`${f}/${id}`, b); },
+      historyDeleteSnapshot: async (f: string, id: string) => { snapshots.delete(`${f}/${id}`); },
+      historySetAside: vi.fn(async (f: string) => { indexes.delete(f); }),
+    },
+  };
+}
+
+// Both places follow the same rules, so they get the same tests.
+const adapters: [string, () => VersionStore, HistoryRef][] = [
+  ['IndexedDB', () => createIndexedDbStore(new IDBFactory()), { historyId: 'h1' }],
+  ['the desktop folder', () => createDesktopStore(fakeSidecar().api), { historyId: 'h1', filePath: 'C:\\docs\\a.nwd' }],
+];
+
+describe.each(adapters)('versions in %s', (_name, make, ref) => {
+  let store: VersionStore;
+  beforeEach(() => { store = make(); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('start empty', async () => {
+    expect(await store.list(ref)).toEqual([]);
+  });
+
+  it('are listed newest first, and their snapshots come back', async () => {
+    await store.put(ref, meta('old', { createdAt: 1 }), bytes(1));
+    await store.put(ref, meta('new', { createdAt: 2 }), bytes(2));
+    expect((await store.list(ref)).map((v) => v.id)).toEqual(['new', 'old']);
+    expect(Array.from(await store.getSnapshot(ref, 'old'))).toEqual([1]);
+  });
+
+  it('have their details changed without touching the snapshot', async () => {
+    await store.put(ref, meta('a'), bytes(1, 2));
+    await store.update(ref, meta('a', { name: 'Renamed', updatedAt: 2000 }));
+    expect((await store.list(ref))[0]).toMatchObject({ name: 'Renamed', updatedAt: 2000 });
+    expect(Array.from(await store.getSnapshot(ref, 'a'))).toEqual([1, 2]);
+  });
+
+  it('when deleted, disappear and lose their snapshot, but leave a tombstone in the dump', async () => {
+    await store.put(ref, meta('a'), bytes(1));
+    await store.put(ref, meta('b'), bytes(2));
+    await store.remove(ref, 'a');
+    expect((await store.list(ref)).map((v) => v.id)).toEqual(['b']);
+    await expect(store.getSnapshot(ref, 'a')).rejects.toThrow();
+
+    const other = make();
+    await other.load(ref, await store.dump(ref));
+    await other.put(ref, meta('c'), bytes(3));
+    expect((await other.list(ref)).map((v) => v.id).sort()).toEqual(['b', 'c']);
+    // The tombstone came along, so an older copy of "a" can't bring it back.
+    const older = make();
+    await older.put(ref, meta('a'), bytes(1));
+    await older.load(ref, await store.dump(ref));
+    expect((await older.list(ref)).map((v) => v.id)).toEqual(['b']);
+  });
+
+  it('survive a round trip through a dump, snapshots included', async () => {
+    await store.put(ref, meta('a', { note: 'first' }), bytes(1, 2, 3));
+    await store.put(ref, meta('b', { kind: 'recovery', createdAt: 2000 }), bytes(4));
+    const copy = make();
+    await copy.load(ref, await store.dump(ref));
+    expect(await copy.list(ref)).toEqual(await store.list(ref));
+    expect(Array.from(await copy.getSnapshot(ref, 'a'))).toEqual([1, 2, 3]);
+    expect(Array.from(await copy.getSnapshot(ref, 'b'))).toEqual([4]);
+  });
+
+  it('when loaded from a dump, keep whichever copy changed last', async () => {
+    await store.put(ref, meta('a', { name: 'older', updatedAt: 1 }), bytes(1));
+    const dump = await store.dump(ref);
+    const copy = make();
+    await copy.put(ref, meta('a', { name: 'newer', updatedAt: 2 }), bytes(1));
+    await copy.load(ref, dump);
+    expect((await copy.list(ref))[0].name).toBe('newer');
+
+    await store.update(ref, meta('a', { name: 'newest', updatedAt: 3 }));
+    await copy.load(ref, await store.dump(ref));
+    expect((await copy.list(ref))[0].name).toBe('newest');
+  });
+
+  it("refuse a dump from another document, or one that isn't a dump", async () => {
+    const dump = await store.dump(ref);
+    await expect(make().load({ ...ref, historyId: 'other' }, dump)).rejects.toThrow('different document');
+    await expect(make().load(ref, bytes(1, 2, 3))).rejects.toThrow();
+  });
+});
+
+describe('IndexedDB', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('keeps each history separate', async () => {
+    const store = createIndexedDbStore(new IDBFactory());
+    await store.put({ historyId: 'h1' }, meta('a'), bytes(1));
+    await store.put({ historyId: 'h2' }, meta('b', { historyId: 'h2' }), bytes(2));
+    expect((await store.list({ historyId: 'h1' })).map((v) => v.id)).toEqual(['a']);
+  });
+
+  it('removes a whole history when its document is deleted, leaving only tombstones', async () => {
+    const store = createIndexedDbStore(new IDBFactory());
+    const ref = { historyId: 'h1' };
+    await store.put(ref, meta('a'), bytes(1));
+    await store.removeHistory(ref);
+    expect(await store.list(ref)).toEqual([]);
+    await expect(store.getSnapshot(ref, 'a')).rejects.toThrow();
+  });
+
+  it('clears tombstones older than 30 days when next opened', async () => {
+    const idb = new IDBFactory();
+    const ref = { historyId: 'h1' };
+    const first = createIndexedDbStore(idb);
+    await first.put(ref, meta('a', { historyId: 'h1' }), bytes(1));
+    await first.remove(ref, 'a');
+    /** Every record kept, tombstones included, as a store opened now finds them. */
+    const records = async () => {
+      const zip = await JSZip.loadAsync(await createIndexedDbStore(idb).dump(ref));
+      return JSON.parse(await zip.file('history.json')!.async('string')).versions as VersionMeta[];
+    };
+    expect((await records()).map((v) => v.id)).toEqual(['a']);
+
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + TOMBSTONE_MS + 1000);
+    expect(await records()).toEqual([]);
+  });
+
+  it('reports a failed write, such as running out of space, and keeps what it had', async () => {
+    const store = createIndexedDbStore(new IDBFactory());
+    const ref = { historyId: 'h1' };
+    await store.put(ref, meta('a'), bytes(1));
+    const unstorable = meta('b', { note: (() => {}) as unknown as string }); // can't be stored, so the write fails
+    await expect(store.put(ref, unstorable, bytes(2))).rejects.toThrow();
+    expect((await store.list(ref)).map((v) => v.id)).toEqual(['a']);
+  });
+});
+
+describe('the desktop folder', () => {
+  const ref = { historyId: 'h1', filePath: 'C:\\docs\\a.nwd' };
+
+  it("ignores a folder that belongs to another document, and doesn't overwrite it", async () => {
+    const { api, indexes } = fakeSidecar();
+    indexes.set(ref.filePath, JSON.stringify({ format: 'authorsnote-history', historyId: 'someone-else', versions: [meta('x')] }));
+    const store = createDesktopStore(api);
+    expect(await store.list(ref)).toEqual([]);
+    expect(api.historySetAside).not.toHaveBeenCalled();
+
+    await store.put(ref, meta('a'), bytes(1));
+    expect(api.historySetAside).toHaveBeenCalledWith(ref.filePath);
+    expect((await store.list(ref)).map((v) => v.id)).toEqual(['a']);
+  });
+
+  it('treats a damaged index the same way', async () => {
+    const { api, indexes } = fakeSidecar();
+    indexes.set(ref.filePath, '{ not json');
+    const store = createDesktopStore(api);
+    expect(await store.list(ref)).toEqual([]);
+    await store.put(ref, meta('a'), bytes(1));
+    expect(api.historySetAside).toHaveBeenCalled();
+  });
+
+  it('writes the snapshot before the record, so a failure leaves no record pointing at nothing', async () => {
+    const { api } = fakeSidecar();
+    api.historyWriteSnapshot = async () => { throw new Error('disk full'); };
+    const store = createDesktopStore(api);
+    await expect(store.put(ref, meta('a'), bytes(1))).rejects.toThrow('disk full');
+    expect(await store.list(ref)).toEqual([]);
+  });
+
+  it('clears tombstones older than 30 days as it writes', async () => {
+    const { api, indexes } = fakeSidecar();
+    const store = createDesktopStore(api);
+    await store.put(ref, meta('a'), bytes(1));
+    await store.remove(ref, 'a');
+    expect(indexes.get(ref.filePath)).toContain('deletedAt');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + TOMBSTONE_MS + 1000);
+    await store.put(ref, meta('b'), bytes(2));
+    expect(indexes.get(ref.filePath)).not.toContain('deletedAt');
+    vi.restoreAllMocks();
+  });
+});

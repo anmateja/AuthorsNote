@@ -114,6 +114,7 @@ export function renameDocFile(file, title) {
     if (target === file) return file;
     await pendingWrite(file);
     await renameWithRetry(file, target);
+    await carryHistory(file, target);
     return target;
   });
 }
@@ -133,8 +134,95 @@ export function moveDocFile(file, destDir) {
       await fs.copyFile(file, target);
       await fs.unlink(file);
     }
+    await carryHistory(file, target);
     return target;
   });
+}
+
+// ---------- version history: a folder beside each document that has versions ----------
+
+const INDEX_FILE = 'index.json';
+/** Version IDs become file names, so nothing else may reach the disk. Matches VERSION_ID in src/lib/versions.ts. */
+const VERSION_ID = /^[a-z0-9-]{1,64}$/;
+
+/** "Chapter 1.nwd" keeps its versions in "Chapter 1.nwd.history". */
+export const historyDir = (file) => `${file}.history`;
+
+function assertVersionId(id) {
+  if (typeof id !== 'string' || !VERSION_ID.test(id)) throw new Error(`Not a version ID: ${id}`);
+}
+
+function snapshotPath(file, id) {
+  assertDocPath(file);
+  assertVersionId(id);
+  return path.join(historyDir(file), `${id}.json.gz`);
+}
+
+const orMissing = (e, value) => {
+  if (e.code === 'ENOENT') return value;
+  throw e;
+};
+
+export async function readHistoryIndex(file) {
+  assertDocPath(file);
+  return fs.readFile(path.join(historyDir(file), INDEX_FILE), 'utf8').catch((e) => orMissing(e, null));
+}
+
+export async function writeHistoryIndex(file, data) {
+  assertDocPath(file);
+  await writeAtomic(path.join(historyDir(file), INDEX_FILE), data);
+}
+
+export const readVersionSnapshot = async (file, id) => fs.readFile(snapshotPath(file, id));
+
+export const writeVersionSnapshot = async (file, id, bytes) => {
+  await writeAtomic(snapshotPath(file, id), Buffer.from(bytes));
+};
+
+export const deleteVersionSnapshot = async (file, id) => {
+  await fs.unlink(snapshotPath(file, id)).catch((e) => orMissing(e));
+};
+
+/** Moves a sidecar out of the way under a new name, so nothing in it is ever overwritten. */
+export async function setAsideHistory(file) {
+  assertDocPath(file);
+  const dir = historyDir(file);
+  if (existsSync(dir)) await renameWithRetry(dir, `${dir}.old-${randomUUID().slice(0, 8)}`);
+}
+
+/** Takes a sidecar from `from` to `to`. A different drive means copying it, then deleting the original. */
+async function moveHistoryDir(from, to, rename) {
+  const source = historyDir(from);
+  const target = historyDir(to);
+  if (!existsSync(source)) return;
+  // When only the capitals differ, on Windows the target "already exists" and is this same folder.
+  if (source.toLowerCase() !== target.toLowerCase()) await setAsideHistory(to);
+  try {
+    await renameWithRetry(source, target, rename);
+  } catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    await fs.cp(source, target, { recursive: true });
+    await fs.rm(source, { recursive: true });
+  }
+}
+
+/**
+ * A document's move has already succeeded when this runs, and a problem with its
+ * history must not undo or fail that. The sidecar then stays where it was, which
+ * the app notices and tells the writer about.
+ */
+export async function carryHistory(from, to, rename) {
+  await moveHistoryDir(from, to, rename).catch(() => {});
+}
+
+/** Save As: the new file gets its own copy of the history, and the old file keeps its own. */
+export async function copyHistoryDir(from, to) {
+  assertDocPath(from);
+  assertDocPath(to);
+  const source = historyDir(from);
+  if (from.toLowerCase() === to.toLowerCase() || !existsSync(source)) return;
+  await setAsideHistory(to);
+  await fs.cp(source, historyDir(to), { recursive: true });
 }
 
 // ---------- projects: a folder holding project.json and the project's .nwd files ----------

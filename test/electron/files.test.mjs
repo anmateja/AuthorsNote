@@ -4,8 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  assertDocPath, assertProjectDir, cleanName, countWords, createDocFile, createProjectDir, dissolveProjectDir,
-  moveDocFile, readProjectDir, renameDocFile, renameProjectDir, renameWithRetry, writeAtomic, writeExportFolder,
+  assertDocPath, assertProjectDir, carryHistory, cleanName, copyHistoryDir, countWords, createDocFile, createProjectDir,
+  deleteVersionSnapshot, dissolveProjectDir, historyDir, moveDocFile, readHistoryIndex, readProjectDir,
+  readVersionSnapshot, renameDocFile, renameProjectDir, renameWithRetry, setAsideHistory, writeAtomic, writeExportFolder,
+  writeHistoryIndex, writeVersionSnapshot,
 } from '../../electron/files.mjs';
 
 let dir;
@@ -252,5 +254,128 @@ describe('small helpers', () => {
   it('countWords matches the app counter', () => {
     expect(countWords("Don't stop, well-known words")).toBe(4);
     expect(countWords('')).toBe(0);
+  });
+});
+
+describe('a document\'s history folder', () => {
+  const makeDocWithHistory = async (name = 'Chapter 1') => {
+    const file = await createDocFile(dir, name, 'doc');
+    await writeHistoryIndex(file, 'index');
+    await writeVersionSnapshot(file, 'v1', new Uint8Array([1, 2, 3]));
+    return file;
+  };
+
+  it('sits beside the document, and reads back what was written', async () => {
+    const file = await makeDocWithHistory();
+    expect(list()).toEqual(['Chapter 1.nwd', 'Chapter 1.nwd.history']);
+    expect(list(historyDir(file))).toEqual(['index.json', 'v1.json.gz']);
+    expect(await readHistoryIndex(file)).toBe('index');
+    expect([...await readVersionSnapshot(file, 'v1')]).toEqual([1, 2, 3]);
+  });
+
+  it('is simply absent for a document with no versions', async () => {
+    const file = await createDocFile(dir, 'Plain', 'doc');
+    expect(await readHistoryIndex(file)).toBeNull();
+    await expect(deleteVersionSnapshot(file, 'v1')).resolves.toBeUndefined();
+  });
+
+  it('refuses paths that aren\'t documents, and IDs that could leave the folder', async () => {
+    const file = await makeDocWithHistory();
+    for (const bad of ['../../evil', '..\\evil', 'a/b', 'A', '', 'x'.repeat(65), null]) {
+      await expect(readVersionSnapshot(file, bad)).rejects.toThrow('Not a version ID');
+      await expect(writeVersionSnapshot(file, bad, new Uint8Array())).rejects.toThrow('Not a version ID');
+      await expect(deleteVersionSnapshot(file, bad)).rejects.toThrow('Not a version ID');
+    }
+    await expect(readHistoryIndex(path.join(dir, 'notes.txt'))).rejects.toThrow('Not an AuthorsNote document');
+    await expect(writeHistoryIndex('relative.nwd', 'x')).rejects.toThrow('Not an AuthorsNote document');
+    await expect(setAsideHistory(path.join(dir, 'notes.txt'))).rejects.toThrow('Not an AuthorsNote document');
+    await expect(copyHistoryDir(file, path.join(dir, 'notes.txt'))).rejects.toThrow('Not an AuthorsNote document');
+  });
+
+  it('follows a renamed document', async () => {
+    const file = await makeDocWithHistory();
+    const renamed = await renameDocFile(file, 'The End');
+    expect(list()).toEqual(['The End.nwd', 'The End.nwd.history']);
+    expect(await readHistoryIndex(renamed)).toBe('index');
+  });
+
+  it('follows a change of capitals only', async () => {
+    const file = await makeDocWithHistory('chapter');
+    const renamed = await renameDocFile(file, 'CHAPTER');
+    expect(list()).toEqual(['CHAPTER.nwd', 'CHAPTER.nwd.history']);
+    expect(await readHistoryIndex(renamed)).toBe('index');
+  });
+
+  it('follows a document moved to another folder', async () => {
+    const file = await makeDocWithHistory();
+    const dest = path.join(dir, 'Novel');
+    const moved = await moveDocFile(file, dest);
+    expect(list(dest)).toEqual(['Chapter 1.nwd', 'Chapter 1.nwd.history']);
+    expect(list()).toEqual(['Novel']);
+    expect(await readHistoryIndex(moved)).toBe('index');
+  });
+
+  it('is left alone by a move to the same folder', async () => {
+    const file = await makeDocWithHistory();
+    await moveDocFile(file, dir);
+    expect(list()).toEqual(['Chapter 1.nwd', 'Chapter 1.nwd.history']);
+  });
+
+  it('never overwrites a folder left at the new name by some earlier file', async () => {
+    const file = await makeDocWithHistory();
+    const orphanOwner = path.join(dir, 'The End.nwd');
+    await writeHistoryIndex(orphanOwner, 'someone else');
+    const renamed = await renameDocFile(file, 'The End');
+    expect(await readHistoryIndex(renamed)).toBe('index');
+    const asideName = list().find((f) => f.startsWith('The End.nwd.history.old-'));
+    expect(fs.readFileSync(path.join(dir, asideName, 'index.json'), 'utf8')).toBe('someone else');
+  });
+
+  it('copies across drives, which a rename can\'t do', async () => {
+    const file = await makeDocWithHistory();
+    const target = path.join(dir, 'Other.nwd');
+    const refuse = async () => { throw Object.assign(new Error('cross-device'), { code: 'EXDEV' }); };
+    await carryHistory(file, target, refuse);
+    expect(await readHistoryIndex(target)).toBe('index');
+    expect(fs.existsSync(historyDir(file))).toBe(false);
+  });
+
+  it('staying behind doesn\'t fail the document\'s move, and nothing is lost', async () => {
+    const file = await makeDocWithHistory();
+    const target = path.join(dir, 'Other.nwd');
+    const refuse = async () => { throw Object.assign(new Error('denied'), { code: 'ENOTEMPTY' }); };
+    await expect(carryHistory(file, target, refuse)).resolves.toBeUndefined();
+    expect(await readHistoryIndex(file)).toBe('index');
+    expect(fs.existsSync(historyDir(target))).toBe(false);
+  });
+
+  it('is copied for Save As, and the original keeps its own', async () => {
+    const file = await makeDocWithHistory();
+    const copy = path.join(dir, 'Copy.nwd');
+    await copyHistoryDir(file, copy);
+    await writeHistoryIndex(copy, 'changed');
+    expect(await readHistoryIndex(file)).toBe('index');
+    expect([...await readVersionSnapshot(copy, 'v1')]).toEqual([1, 2, 3]);
+  });
+
+  it('isn\'t copied onto itself', async () => {
+    const file = await makeDocWithHistory();
+    await copyHistoryDir(file, file);
+    expect(list()).toEqual(['Chapter 1.nwd', 'Chapter 1.nwd.history']);
+  });
+
+  it('isn\'t mistaken for a document in a project folder', async () => {
+    const project = await createProjectDir(dir, 'Novel', '{}');
+    const file = await createDocFile(project, 'Chapter 1', 'doc');
+    await writeHistoryIndex(file, 'index');
+    expect((await readProjectDir(project)).docs).toEqual([file]);
+  });
+
+  it('goes with its project folder when that\'s renamed', async () => {
+    const project = await createProjectDir(dir, 'Novel', '{}');
+    const file = await createDocFile(project, 'Chapter 1', 'doc');
+    await writeHistoryIndex(file, 'index');
+    const renamed = await renameProjectDir(project, 'Saga');
+    expect(await readHistoryIndex(path.join(renamed, 'Chapter 1.nwd'))).toBe('index');
   });
 });

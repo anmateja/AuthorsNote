@@ -434,7 +434,7 @@ main { flex: 1; display: flex; flex-direction: column; }
 
 /* ---------- print: just the manuscript ---------- */
 @media print {
-  .topbar, .write-header, .toolbar, .find-bar, .status-bar, .notice, .banner { display: none !important; }
+  .topbar, .write-header, .toolbar, .find-bar, .status-bar, .notice, .banner, .version-panel, .version-preview { display: none !important; }
   .find-match { background: none; color: inherit; }
   body, .paper-scroll { background: #fff; }
   .app:has(.write-page) { height: auto; overflow: visible; }
@@ -629,3 +629,43 @@ main { flex: 1; display: flex; flex-direction: column; }
 .focus-controls .sprint { margin-right: 6px; }
 .focus-controls .sprint-clock, .focus-controls .sprint strong { color: var(--text); }
 @media print { .sprint { display: none; } }
+
+/* ---------- version history ---------- */
+.doc-body { flex: 1; display: flex; min-height: 0; }
+.doc-body > .paper-scroll { min-width: 0; }
+.version-panel {
+  flex: 0 0 340px; display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 16px;
+  background: var(--surface); border-left: 1px solid var(--border);
+}
+.version-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.version-panel-head h2 { margin: 0; font-size: 16px; }
+.version-search { width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--paper); color: var(--text); }
+.version-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.version-entry { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
+.version-entry.previewing { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.version-name { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.version-facts { margin-top: 2px; color: var(--text-muted); }
+.version-change, .version-note { margin-top: 6px; color: var(--text-2); overflow-wrap: anywhere; }
+.version-note { font-style: italic; }
+.version-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+.version-recovery summary { cursor: pointer; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.version-preview { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-2); border-left: 1px solid var(--border); }
+.version-preview-head {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 16px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.version-preview-title { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.version-preview-actions { display: flex; gap: 6px; }
+.write-page.split .version-panel { flex-basis: 280px; }
+.version-dialog { width: min(460px, 100%); }
+.version-dialog .field { margin-bottom: 12px; }
+.version-dialog textarea {
+  padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; resize: vertical;
+  background: var(--paper); color: var(--text);
+}
+.version-name-hint { display: block; margin: -8px 0 12px; color: var(--text-muted); font-size: 13px; }
+@media (max-width: 900px) {
+  .doc-body { flex-direction: column; }
+  .version-panel { flex: 0 0 auto; max-height: 45%; border-left: none; border-top: 1px solid var(--border); }
+  .version-preview { border-left: none; border-top: 1px solid var(--border); }
+}

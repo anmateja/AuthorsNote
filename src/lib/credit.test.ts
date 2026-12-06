@@ -1,7 +1,7 @@
 import { Editor } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CreditTracker, KeepCreditDelete } from './credit';
+import { CreditTracker, KeepCreditDelete, restoreContent } from './credit';
 import { baseExtensions } from './extensions';
 
 /** A real editor wired to a CreditTracker the way the Write page does it. */
@@ -175,5 +175,86 @@ describe('the zero floor', () => {
     t.pause();
     t.type(' fresh words');
     expect(t.today).toBe(2);
+  });
+});
+
+describe('restoring a saved version', () => {
+  const doc = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+
+  it('credits nothing when the version is shorter', () => {
+    const t = setup(0);
+    t.type('one two three four five');
+    expect(t.today).toBe(5);
+    restoreContent(t.editor, doc('one'));
+    expect(t.today).toBe(5);
+    expect(t.words()).toBe(1);
+  });
+
+  it('credits nothing when the version is longer', () => {
+    const t = setup(10, '<p>one</p>');
+    restoreContent(t.editor, doc('one two three four five'));
+    expect(t.today).toBe(10);
+    expect(t.words()).toBe(5);
+  });
+
+  it('is one undo step, and undo and redo credit nothing either', () => {
+    const t = setup(0);
+    t.type('one two three');
+    t.pause();
+    restoreContent(t.editor, doc('completely different words here'));
+    t.undo();
+    expect(t.editor.getText()).toBe('one two three');
+    expect(t.today).toBe(3);
+    expect(t.words()).toBe(3);
+    t.redo();
+    expect(t.editor.getText()).toBe('completely different words here');
+    expect(t.today).toBe(3);
+    expect(t.words()).toBe(4);
+  });
+
+  it("doesn't merge with the writing just before or after it", () => {
+    const t = setup(0);
+    t.type('before');
+    restoreContent(t.editor, doc('restored'));
+    t.type(' after');
+    expect(t.today).toBe(2);
+    t.undo();
+    expect(t.editor.getText()).toBe('restored');
+    expect(t.today).toBe(1);
+    t.undo();
+    expect(t.editor.getText()).toBe('before');
+    expect(t.today).toBe(1);
+  });
+
+  it('counts writing afterwards from the restored length', () => {
+    const t = setup(0, '<p>one two three</p>');
+    restoreContent(t.editor, doc('one'));
+    t.type(' two');
+    expect(t.today).toBe(1);
+  });
+
+  it("isn't stopped by the zero floor, and doesn't cross it", () => {
+    const t = setup(0, '<p>a lot of existing words here</p>');
+    restoreContent(t.editor, doc('few'));
+    t.undo();
+    expect(t.today).toBe(0);
+    expect(t.words()).toBe(6);
+  });
+
+  it('brings back the format, and undo takes it away again', () => {
+    const t = setup(0, '<p>text</p>');
+    t.editor.view.dispatch(t.editor.state.tr.setDocAttribute('format', 'fanfic'));
+    t.pause();
+    restoreContent(t.editor, { ...doc('old'), attrs: { format: 'manuscript', customFormat: null } });
+    expect(t.editor.state.doc.attrs.format).toBe('manuscript');
+    t.undo();
+    expect(t.editor.state.doc.attrs.format).toBe('fanfic');
+  });
+
+  it('throws on content this editor cannot hold, leaving the document as it was', () => {
+    const t = setup(0, '<p>safe</p>');
+    expect(() => restoreContent(t.editor, { type: 'doc', content: [{ type: 'mystery' }] })).toThrow();
+    expect(t.editor.getText()).toBe('safe');
+    expect(t.today).toBe(0);
   });
 });
