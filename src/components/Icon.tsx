@@ -1,5 +1,6 @@
 // Small stroke icons drawn on a 24×24 grid.
 const PATHS: Record<string, string> = {
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l4 2',
   undo: 'M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11',
   redo: 'm15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13',
   alignLeft: 'M4 6h16M4 10h10M4 14h16M4 18h10',

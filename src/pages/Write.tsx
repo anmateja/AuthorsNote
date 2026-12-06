@@ -15,16 +15,20 @@ import { SplitMenu } from '../components/SplitMenu';
 import { SplitDivider } from '../components/SplitDivider';
 import { FocusBanner, FocusControls } from '../components/FocusOverlay';
 import { SprintControl } from '../components/SprintControl';
+import { SaveVersionDialog } from '../components/SaveVersionDialog';
+import { VersionPanel } from '../components/VersionPanel';
+import { VersionPreview } from '../components/VersionPreview';
 import { sprintActions } from '../lib/sprint';
 import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
 import { countWords, countWordsInNode } from '../lib/wordcount';
-import { CreditTracker, KeepCreditDelete } from '../lib/credit';
+import { CreditTracker, KeepCreditDelete, restoreContent } from '../lib/credit';
 import { FindReplace, getFind, setFind } from '../lib/findReplace';
 import { actions, getState, goalFor, registerFlusher, useAppState, type WritingDoc } from '../lib/store';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
 import { desktop, fileName, isDesktop } from '../lib/desktop';
 import { ESC_OVERLAYS, FOCUS_SHORTCUT, typewriterDelta } from '../lib/focusMode';
+import { versionLabel, type Snapshot, type VersionMeta } from '../lib/versions';
 
 const SAVE_DELAY_MS = 400;
 
@@ -364,9 +368,83 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
       else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
       else if (command === 'focus') onFocusMode(!focus);
       else if (command === 'saveAs') saveAs();
+      else if (command === 'saveVersion') void openSaveVersion();
+      else if (command === 'versions') setVersionsOpen((open) => !open);
       else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
     });
   });
+
+  // ---------- version history ----------
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versionsChanged, setVersionsChanged] = useState(0);
+  const [preview, setPreview] = useState<{ version: VersionMeta; snapshot: Snapshot } | null>(null);
+  // The save dialog, when it's open, with the versions to check its name against.
+  const [namingVersion, setNamingVersion] = useState<VersionMeta[] | null>(null);
+  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  const saveNow = () => { if (timer.current !== undefined) flush(); };
+
+  const openSaveVersion = async () => {
+    // The name check is only a courtesy, so failing to list versions doesn't stop the dialog.
+    setNamingVersion(await actions.listVersions(doc.id).catch(() => []));
+  };
+
+  const closeSaveVersion = useCallback(() => {
+    setNamingVersion(null);
+    editor?.commands.focus();
+  }, [editor]);
+
+  const saveVersion = async (details: { name: string; note: string }) => {
+    closeSaveVersion();
+    saveNow();
+    try {
+      await actions.saveVersion(doc.id, details);
+      setVersionsChanged((n) => n + 1);
+      setNotice(details.name ? `Saved the version "${details.name}".` : 'Saved a version.');
+    } catch (e) {
+      setNotice(`Couldn't save the version, but your document is still being saved as normal. ${message(e)}`);
+    }
+  };
+
+  const previewVersion = async (version: VersionMeta) => {
+    try {
+      const snapshot = await actions.readVersion(doc.id, version.id);
+      if (editor) editor.schema.nodeFromJSON(snapshot.content).check();
+      setPreview({ version, snapshot });
+    } catch (e) {
+      setNotice(`Couldn't open that version: ${message(e)}`);
+    }
+  };
+
+  /**
+   * Keeps the current text as a recovery point, then replaces it with the version
+   * in one undoable step. Typing is paused meanwhile, so nothing written during
+   * the wait can fall between the recovery point and the restore.
+   */
+  const restoreVersion = async (version: VersionMeta) => {
+    const e = editorRef.current;
+    if (!e) return;
+    const label = versionLabel(version);
+    e.setEditable(false, false);
+    try {
+      saveNow();
+      const snapshot = await actions.readVersion(doc.id, version.id);
+      // Checked again by restoreContent, but this way a bad version is found before anything is saved.
+      e.schema.nodeFromJSON(snapshot.content).check();
+      await actions.saveVersion(doc.id, { kind: 'recovery', name: `Before restoring "${label}"` });
+      if (e.isDestroyed) return;
+      restoreContent(e, snapshot.content);
+      setPreview(null);
+      setVersionsChanged((n) => n + 1);
+      setNotice(`Restored "${label}". Press Ctrl+Z to undo. Today's word count hasn't changed.`);
+    } catch (err) {
+      setNotice(`Couldn't restore that version, so your document hasn't changed. ${message(err)}`);
+    } finally {
+      if (!e.isDestroyed) {
+        e.setEditable(true, false);
+        e.commands.focus();
+      }
+    }
+  };
 
   const saveAs = async () => {
     flush();
@@ -421,6 +499,15 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
       <div className="write-header-actions">
         {isDesktop && <button className="btn ghost" onClick={saveAs}>Save as…</button>}
         {!split && <ImportButton className="btn ghost"><Icon name="upload" /> Import</ImportButton>}
+        <button
+          className="btn ghost"
+          title={`Versions: save and return to earlier versions of this document${isDesktop ? ' (F5 saves one)' : ''}`}
+          aria-label={split ? 'Versions' : undefined}
+          aria-pressed={versionsOpen}
+          onClick={() => setVersionsOpen((open) => !open)}
+        >
+          <Icon name="history" />{!split && ' Versions'}
+        </button>
         <ExportMenu getDoc={() => { flush(); return getState().docs[doc.id]; }} label={split ? '' : undefined} className={split ? 'btn ghost' : undefined} />
         <button
           className="btn ghost"
@@ -510,12 +597,45 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         />
       )}
 
-      <div className="paper-scroll">
-        <div className="paper" ref={paper}>
-          <EditorContextMenu editor={editor}>
-            <EditorContent editor={editor} />
-          </EditorContextMenu>
+      {namingVersion && (
+        <SaveVersionDialog
+          heading="Save version"
+          saveLabel="Save version"
+          existing={namingVersion}
+          onSave={saveVersion}
+          onClose={closeSaveVersion}
+        />
+      )}
+
+      <div className="doc-body">
+        <div className="paper-scroll">
+          <div className="paper" ref={paper}>
+            <EditorContextMenu editor={editor}>
+              <EditorContent editor={editor} />
+            </EditorContextMenu>
+          </div>
         </div>
+        {preview && !focus && (
+          <VersionPreview
+            key={preview.version.id}
+            version={preview.version}
+            snapshot={preview.snapshot}
+            onRestore={() => restoreVersion(preview.version)}
+            onClose={() => setPreview(null)}
+          />
+        )}
+        {versionsOpen && !focus && (
+          <VersionPanel
+            docId={doc.id}
+            refresh={versionsChanged}
+            previewingId={preview?.version.id ?? null}
+            onSaveNew={openSaveVersion}
+            onPreview={previewVersion}
+            onRestore={restoreVersion}
+            onClose={() => { setVersionsOpen(false); setPreview(null); }}
+            onError={setNotice}
+          />
+        )}
       </div>
 
       {active && !focus && slots.bottom && createPortal(footer, slots.bottom)}

@@ -1,5 +1,5 @@
-import { Extension } from '@tiptap/core';
-import type { EditorState, Transaction } from '@tiptap/pm/state';
+import { Extension, type Editor, type JSONContent } from '@tiptap/core';
+import { Selection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { closeHistory, isHistoryTransaction, redoDepth, undoDepth } from '@tiptap/pm/history';
 import { countWordsInNode } from './wordcount';
 
@@ -44,6 +44,23 @@ export const KeepCreditDelete = Extension.create({
     return { 'Mod-Shift-Backspace': () => this.editor.commands.deleteSelectionKeepCredit() };
   },
 });
+
+/**
+ * Replaces the whole document with a saved version, as one undo step. Like a
+ * keep-credit deletion, it credits nothing either way, and neither does undoing
+ * or redoing it, so a restore can't change today's total. The format comes back
+ * in the same step. Throws, leaving the document alone, if the content isn't valid.
+ */
+export function restoreContent(editor: Editor, content: JSONContent) {
+  const restored = editor.schema.nodeFromJSON(content);
+  restored.check();
+  const { view } = editor;
+  const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, restored.content);
+  for (const [name, value] of Object.entries(restored.attrs)) tr.setDocAttribute(name, value);
+  tr.setSelection(Selection.atStart(tr.doc));
+  view.dispatch(closeHistory(tr).setMeta(KEEP_CREDIT_META, true));
+  view.dispatch(closeHistory(view.state.tr));
+}
 
 /**
  * Works out how much each editor transaction changes today's word credit.

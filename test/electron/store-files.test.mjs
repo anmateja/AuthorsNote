@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  assertDocPath, createDocFile, createProjectDir, dissolveProjectDir, moveDocFile, readProjectDir, renameDocFile,
-  renameProjectDir, writeAtomic, writeProjectFile,
+  assertDocPath, copyHistoryDir, createDocFile, createProjectDir, deleteVersionSnapshot, dissolveProjectDir, historyDir,
+  moveDocFile, readHistoryIndex, readProjectDir, readVersionSnapshot, renameDocFile, renameProjectDir, setAsideHistory,
+  writeAtomic, writeHistoryIndex, writeProjectFile, writeVersionSnapshot,
 } from '../../electron/files.mjs';
 
 let dir;
@@ -31,6 +32,13 @@ beforeEach(async () => {
     writeProject: writeProjectFile,
     renameProject: renameProjectDir,
     dissolveProject: dissolveProjectDir,
+    historyReadIndex: readHistoryIndex,
+    historyWriteIndex: writeHistoryIndex,
+    historyReadSnapshot: readVersionSnapshot,
+    historyWriteSnapshot: writeVersionSnapshot,
+    historyDeleteSnapshot: deleteVersionSnapshot,
+    historySetAside: setAsideHistory,
+    historyCopy: copyHistoryDir,
     setTheme: async () => {},
   };
   vi.resetModules();
@@ -142,5 +150,177 @@ describe('projects on disk', () => {
     expect(store.getState().docs[id].filePath).toBe(path.join(dir, 'Untitled document.nwd'));
     expect(store.getState().docs[id].projectId).toBeNull();
     expect(fs.existsSync(path.join(dir, 'Novel'))).toBe(false);
+  });
+});
+
+describe('version history', () => {
+  const save = async (id, text) => {
+    store.actions.saveContent(id, paragraph(text), text.split(' ').length, 0);
+    await store.saveEverything();
+  };
+  const version = (id, name, extra = {}) => store.actions.saveVersion(id, { name, ...extra });
+  const names = async (id) => (await store.actions.listVersions(id)).map((v) => v.name);
+  const pathOf = (id) => store.getState().docs[id].filePath;
+
+  it('ties the file to its history when the first version is saved', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    expect(onDisk(pathOf(id)).historyId).toBeUndefined();
+    await save(id, 'one two');
+    await version(id, 'First');
+    await store.saveEverything();
+
+    const historyId = onDisk(pathOf(id)).historyId;
+    expect(historyId).toBeTruthy();
+    const index = JSON.parse(fs.readFileSync(path.join(historyDir(pathOf(id)), 'index.json'), 'utf8'));
+    expect(index).toMatchObject({ format: 'authorsnote-history', schemaVersion: 1, historyId });
+    expect(await names(id)).toEqual(['First']);
+  });
+
+  it('holds the text as it was, even after later saves', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'the first words');
+    const first = await version(id, 'First');
+    await save(id, 'the second words');
+    expect(JSON.stringify((await store.actions.readVersion(id, first.id)).content)).toContain('the first words');
+    expect(textIn(pathOf(id))).toContain('the second words');
+  });
+
+  it('keeps the old versions when a new one is added', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'a');
+    await version(id, 'One');
+    const before = fs.readdirSync(historyDir(pathOf(id))).filter((f) => f.endsWith('.gz'));
+    const stamp = before.map((f) => fs.statSync(path.join(historyDir(pathOf(id)), f)).mtimeMs);
+    await save(id, 'b');
+    await version(id, 'Two');
+    expect(before.map((f) => fs.statSync(path.join(historyDir(pathOf(id)), f)).mtimeMs)).toEqual(stamp);
+    expect(await names(id)).toHaveLength(2);
+  });
+
+  it('follows the document through renames, project moves and back', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'text');
+    await version(id, 'Kept');
+
+    store.actions.renameDoc(id, 'Renamed');
+    await store.saveEverything();
+    expect(path.basename(pathOf(id))).toBe('Renamed.nwd');
+    expect(await names(id)).toEqual(['Kept']);
+
+    const projectId = await store.actions.createProject('Novel', '');
+    await store.actions.moveDocToProject(id, projectId);
+    expect(fs.existsSync(historyDir(pathOf(id)))).toBe(true);
+    expect(await names(id)).toEqual(['Kept']);
+
+    store.actions.updateProject(projectId, { name: 'Saga' });
+    await store.saveEverything();
+    expect(await names(id)).toEqual(['Kept']);
+
+    await store.actions.moveDocToProject(id, null);
+    expect(await names(id)).toEqual(['Kept']);
+    expect(store.getState().storageError).toBeNull();
+  });
+
+  it('stays with the document when the project around it is dissolved', async () => {
+    const projectId = await store.actions.createProject('Novel', '');
+    const id = await store.actions.createDoc('Chapter', undefined, undefined, projectId);
+    await save(id, 'text');
+    await version(id, 'Kept');
+    await store.actions.deleteProject(projectId, { keepDocs: true });
+    expect(await names(id)).toEqual(['Kept']);
+    expect(fs.existsSync(path.join(dir, 'Novel'))).toBe(false);
+  });
+
+  it('survives a rename racing a save of a version', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'text');
+    const saving = version(id, 'During a rename');
+    store.actions.renameDoc(id, 'Renamed');
+    const also = version(id, 'After a rename');
+    await Promise.all([saving, also]);
+    await store.saveEverything();
+    expect(path.basename(pathOf(id))).toBe('Renamed.nwd');
+    expect((await names(id)).sort()).toEqual(['After a rename', 'During a rename']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['Renamed.nwd', 'Renamed.nwd.history']);
+  });
+
+  it('is finished before the window may close', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'text');
+    void version(id, 'Last moment');
+    await store.saveEverything();
+    expect(await readHistoryIndex(pathOf(id))).toContain('Last moment');
+  });
+
+  it("isn't shown for a new document that reuses the name of one deleted outside the app", async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'old');
+    await version(id, 'Not yours');
+    const file = pathOf(id);
+    await store.actions.removeFromList(id);
+    fs.rmSync(file); // the history folder stays behind
+
+    const again = await store.actions.createDoc('Chapter');
+    expect(pathOf(again)).toBe(file);
+    expect(await names(again)).toEqual([]);
+
+    await save(again, 'new');
+    await version(again, 'Mine');
+    expect(await names(again)).toEqual(['Mine']);
+    const aside = fs.readdirSync(dir).find((f) => f.includes('.history.old-'));
+    expect(fs.readFileSync(path.join(dir, aside, 'index.json'), 'utf8')).toContain('Not yours');
+  });
+
+  it('comes back when a document is opened again from its file', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'text');
+    await version(id, 'Still here');
+    await store.saveEverything();
+    const file = pathOf(id);
+    await store.actions.removeFromList(id);
+    const [again] = await store.actions.openPaths([file]);
+    expect(await names(again)).toEqual(['Still here']);
+  });
+
+  it("leaves the document saving normally when versions can't be written", async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'first');
+    window.desktop.historyWriteSnapshot = async () => { throw new Error('Disk full'); };
+    await expect(version(id, 'Fails')).rejects.toThrow('Disk full');
+    await save(id, 'still saving');
+    expect(textIn(pathOf(id))).toContain('still saving');
+    expect(store.getState().storageError).toBeNull();
+    expect(await names(id)).toEqual([]);
+  });
+
+  it('skips a recovery point that matches the latest version, but never a saved one', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'text');
+    await version(id, 'Saved');
+    expect(await version(id, 'Recovery', { kind: 'recovery' })).toBeNull();
+    expect(await version(id, 'Saved again')).not.toBeNull();
+    await save(id, 'changed');
+    expect(await version(id, 'Recovery', { kind: 'recovery' })).not.toBeNull();
+    expect(await names(id)).toHaveLength(3);
+  });
+
+  it('warns when the history had to stay behind in a move', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    await save(id, 'text');
+    await version(id, 'Kept');
+    await store.saveEverything();
+    const oldPath = pathOf(id);
+    const left = historyDir(oldPath);
+    // A move where the history can't go along: the document moves, and the folder doesn't.
+    window.desktop.moveDoc = async (file, dest) => {
+      const target = path.join(dest, path.basename(file));
+      fs.mkdirSync(dest, { recursive: true });
+      fs.renameSync(file, target);
+      return target;
+    };
+    const projectId = await store.actions.createProject('Novel', '');
+    await store.actions.moveDocToProject(id, projectId);
+    expect(fs.existsSync(pathOf(id))).toBe(true);
+    expect(store.getState().storageError).toContain(left);
   });
 });

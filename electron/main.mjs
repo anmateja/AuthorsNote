@@ -7,8 +7,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  assertDocPath, assertProjectDir, cleanName, countWords, createDocFile, createProjectDir, dissolveProjectDir,
-  DOC_EXT, moveDocFile, readProjectDir, renameDocFile, renameProjectDir, writeAtomic, writeExportFolder, writeProjectFile,
+  assertDocPath, assertProjectDir, cleanName, copyHistoryDir, countWords, createDocFile, createProjectDir,
+  deleteVersionSnapshot, dissolveProjectDir, DOC_EXT, historyDir, moveDocFile, readHistoryIndex, readProjectDir,
+  readVersionSnapshot, renameDocFile, renameProjectDir, setAsideHistory, writeAtomic, writeExportFolder,
+  writeHistoryIndex, writeProjectFile, writeVersionSnapshot,
 } from './files.mjs';
 import { setupUpdates } from './updates.mjs';
 
@@ -187,6 +189,7 @@ function buildMenu() {
         { type: 'separator' },
         { label: '&Save', accelerator: 'CmdOrCtrl+S', click: send('save') },
         { label: 'Save &As…', accelerator: 'CmdOrCtrl+Shift+S', click: send('saveAs') },
+        { label: 'Save &version…', accelerator: 'F5', click: send('saveVersion') },
         { label: '&Export…', accelerator: 'CmdOrCtrl+E', click: send('export') },
         { type: 'separator' },
         { label: 'Se&ttings', accelerator: 'CmdOrCtrl+,', click: send('settings') },
@@ -202,6 +205,7 @@ function buildMenu() {
         { label: '&Metrics', accelerator: 'CmdOrCtrl+M', click: send('metrics') },
         { type: 'separator' },
         { label: '&Focus mode', accelerator: 'CmdOrCtrl+Shift+F', click: send('focus') },
+        { label: '&Versions', click: send('versions') },
         { type: 'separator' },
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
         { type: 'separator' },
@@ -273,6 +277,16 @@ function registerIpc() {
 
   handle('createDoc', createDocFile);
   handle('renameDoc', renameDocFile);
+
+  // ---------- version history: a folder beside each document that has versions ----------
+
+  handle('historyReadIndex', readHistoryIndex);
+  handle('historyWriteIndex', writeHistoryIndex);
+  handle('historyReadSnapshot', readVersionSnapshot);
+  handle('historyWriteSnapshot', writeVersionSnapshot);
+  handle('historyDeleteSnapshot', deleteVersionSnapshot);
+  handle('historySetAside', setAsideHistory);
+  handle('historyCopy', copyHistoryDir);
 
   // ---------- projects: a folder holding project.json and the project's .nwd files ----------
 
@@ -359,6 +373,9 @@ function registerIpc() {
   handle('trashDoc', async (file) => {
     assertDocPath(file);
     if (existsSync(file)) await shell.trashItem(file);
+    // The document has gone by now, so trouble with its history shouldn't report that as failed.
+    const history = historyDir(file);
+    if (existsSync(history)) await shell.trashItem(history).catch(() => {});
   });
 
   handle('showInFolder', async (file) => {

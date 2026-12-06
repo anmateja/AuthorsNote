@@ -5,6 +5,10 @@ import { EMPTY_DOC } from './extensions';
 import { cleanCustomFormat, type CustomFormat } from './docFormats';
 import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
 import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject } from './desktop';
+import {
+  decodeSnapshot, describeChange, encodeSnapshot, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
+} from './versions';
+import { createDesktopStore, createIndexedDbStore, type HistoryRef, type VersionStore } from './versionStore';
 
 /**
  * Where a document's content is:
@@ -29,6 +33,12 @@ export interface WritingDoc {
   status?: DocStatus;
   /** The project this document belongs to, if any. */
   projectId?: string | null;
+  /**
+   * Identifies its version history, and is added when the first version is saved.
+   * On the desktop it's also in the .nwd file and its history folder, so a folder
+   * left by some other document of the same name is never mistaken for this one's.
+   */
+  historyId?: string;
 }
 
 /**
@@ -446,6 +456,52 @@ function forgetDoc(id: string) {
   if (state.settings.lastEditedId === id) updateSettings({ lastEditedId: null });
 }
 
+// ---------- version history ----------
+
+let versionStore: VersionStore | null = null;
+
+/** Opened on first use, so a browser without IndexedDB only loses version history, and only when asked for it. */
+function versions(): VersionStore {
+  if (!versionStore) {
+    if (desktop) versionStore = createDesktopStore(desktop);
+    else if (typeof indexedDB !== 'undefined') versionStore = createIndexedDbStore(indexedDB);
+    else throw new Error("This browser can't store version history.");
+  }
+  return versionStore;
+}
+
+const historyRef = (doc: WritingDoc): HistoryRef | null =>
+  doc.historyId ? { historyId: doc.historyId, filePath: doc.filePath } : null;
+
+/** The history of a document that's in the list, for an action that can't go ahead without one. */
+function requireHistory(id: string): HistoryRef {
+  const ref = state.docs[id] && historyRef(state.docs[id]);
+  if (!ref) throw new Error('This version could not be found.');
+  return ref;
+}
+
+/** After a move, the history should have gone with the document. If it didn't, say where it is. */
+async function warnIfHistoryLeftBehind(doc: WritingDoc, oldPath: string, newPath: string) {
+  if (!doc.historyId || oldPath.toLowerCase() === newPath.toLowerCase()) return;
+  const left = `${oldPath}.history`;
+  if (await desktop!.exists(left).catch(() => false)) {
+    setState({ storageError: `"${doc.title}" moved, but its version history couldn't. It's still in ${left}` });
+  }
+}
+
+/**
+ * Takes a document's history along when it's deleted for good. The document is
+ * what matters, so a problem here doesn't stop that. On the desktop the history
+ * has already gone to the Recycle Bin with its file.
+ */
+function deleteHistory(doc: WritingDoc | undefined) {
+  const ref = doc && historyRef(doc);
+  if (!ref || desktop) return;
+  try {
+    versions().removeHistory(ref).catch(() => {});
+  } catch { /* no version storage here, so nothing to remove */ }
+}
+
 // ---------- actions ----------
 
 export const actions = {
@@ -487,6 +543,72 @@ export const actions = {
     if (state.settings.lastEditedId !== id) updateSettings({ lastEditedId: id });
   },
 
+  /**
+   * Saves a version of the document as it's stored now, so the editor should save
+   * first. Versions are kept apart from the document: if this fails, it throws,
+   * and the document itself carries on saving as normal.
+   *
+   * A recovery point the same as the latest version isn't saved, and gives null.
+   */
+  async saveVersion(id: string, details: { name: string; note?: string; kind?: VersionKind }): Promise<VersionMeta | null> {
+    const kind = details.kind ?? 'saved';
+    const start = state.docs[id];
+    if (!start || start.status === 'loading' || start.status === 'missing') {
+      throw new Error("This document isn't open.");
+    }
+    // Before the task below, so the ID is saved into the file first.
+    if (!start.historyId) updateDoc(id, { historyId: newId() });
+    return enqueueFileTask(async () => {
+      const ref = requireHistory(id);
+      const doc = state.docs[id];
+      const store = versions();
+      const [latest] = await store.list(ref);
+      // An unreadable previous version only costs this entry its description.
+      const previous = latest ? await store.getSnapshot(ref, latest.id).then(decodeSnapshot).catch(() => null) : null;
+      if (kind === 'recovery' && previous && JSON.stringify(previous.content) === JSON.stringify(doc.content)) return null;
+      const now = Date.now();
+      const meta: VersionMeta = {
+        schemaVersion: VERSION_SCHEMA,
+        id: newId(),
+        historyId: ref.historyId,
+        kind,
+        name: details.name.trim(),
+        note: details.note?.trim() ?? '',
+        title: doc.title,
+        wordCount: doc.wordCount,
+        wordDelta: latest ? doc.wordCount - latest.wordCount : null,
+        ...describeChange(previous?.content ?? null, doc.content),
+        createdAt: now,
+        updatedAt: now,
+      };
+      await store.put(ref, meta, await encodeSnapshot(doc.title, doc.content));
+      return meta;
+    });
+  },
+
+  /** A document's versions, newest first. */
+  async listVersions(id: string): Promise<VersionMeta[]> {
+    return enqueueFileTask(async () => {
+      const ref = state.docs[id] && historyRef(state.docs[id]);
+      return ref ? versions().list(ref) : [];
+    });
+  },
+
+  async readVersion(id: string, versionId: string): Promise<Snapshot> {
+    return enqueueFileTask(async () => decodeSnapshot(await versions().getSnapshot(requireHistory(id), versionId)));
+  },
+
+  /** Changes a version's name and note. What it holds never changes. */
+  async updateVersion(id: string, version: VersionMeta, details: { name: string; note: string }) {
+    await enqueueFileTask(() => versions().update(requireHistory(id), {
+      ...version, name: details.name.trim(), note: details.note.trim(), updatedAt: Date.now(),
+    }));
+  },
+
+  async deleteVersion(id: string, versionId: string) {
+    await enqueueFileTask(() => versions().remove(requireHistory(id), versionId));
+  },
+
   /** Resets a doc's baseline word count without touching daily totals. */
   rebaseline(id: string, wordCount: number) {
     const doc = state.docs[id];
@@ -503,7 +625,10 @@ export const actions = {
         const current = state.docs[id];
         if (!current?.filePath) return;
         const filePath = await desktop!.renameDoc(current.filePath, current.title);
-        if (filePath !== current.filePath) updateDoc(id, { filePath }, { saveFile: false });
+        if (filePath !== current.filePath) {
+          updateDoc(id, { filePath }, { saveFile: false });
+          await warnIfHistoryLeftBehind(current, current.filePath, filePath);
+        }
       }).catch((e) => setState({ storageError: `Couldn't rename the file: ${errorText(e)}` }));
     }
   },
@@ -515,6 +640,7 @@ export const actions = {
       const filePath = doc.filePath;
       await enqueueFileTask(() => desktop!.trashDoc(filePath));
     }
+    deleteHistory(doc);
     forgetDoc(id);
   },
 
@@ -541,7 +667,16 @@ export const actions = {
     const doc = state.docs[id];
     if (!desktop || !doc) return null;
     const start = state.settings.lastDir ?? (doc.filePath ? dirName(doc.filePath) : null);
-    const filePath = await enqueueFileTask(() => desktop!.saveDocAs(start, doc.title, serializeDoc(state.docs[id])));
+    const filePath = await enqueueFileTask(async () => {
+      const current = state.docs[id];
+      const path = await desktop!.saveDocAs(start, doc.title, serializeDoc(current));
+      if (path && current.filePath && current.historyId) {
+        await desktop!.historyCopy(current.filePath, path).catch((e) => {
+          setState({ storageError: `Saved "${doc.title}", but couldn't copy its version history: ${errorText(e)}` });
+        });
+      }
+      return path;
+    });
     if (!filePath) return null;
     assignProject(id, projectForPath(filePath), { filePath, autoNamed: false, status: 'ready' });
     updateSettings({ lastDir: dirName(filePath) });
@@ -609,7 +744,9 @@ export const actions = {
     await enqueueFileTask(async () => {
       const current = state.docs[docId];
       if (!current?.filePath) return;
-      assignProject(docId, projectId, { filePath: await desktop!.moveDoc(current.filePath, dest) });
+      const filePath = await desktop!.moveDoc(current.filePath, dest);
+      assignProject(docId, projectId, { filePath });
+      await warnIfHistoryLeftBehind(current, current.filePath, filePath);
     });
   },
 
@@ -629,7 +766,12 @@ export const actions = {
     if (dir) {
       await enqueueFileTask(() => (keepDocs ? desktop!.dissolveProject(dir) : desktop!.trashProject(dir)));
     }
-    if (!keepDocs) docs.forEach((d) => forgetDoc(d.id));
+    if (!keepDocs) {
+      docs.forEach((d) => {
+        deleteHistory(d);
+        forgetDoc(d.id);
+      });
+    }
     forgetProject(id);
   },
 

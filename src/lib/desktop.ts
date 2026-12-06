@@ -10,6 +10,16 @@ export interface DesktopApi {
   writeDoc(path: string, data: string): Promise<void>;
   createDoc(dir: string, title: string, data: string): Promise<string>;
   renameDoc(path: string, title: string): Promise<string>;
+  /** Version history, kept in a folder beside the document. Null if it has none. */
+  historyReadIndex(path: string): Promise<string | null>;
+  historyWriteIndex(path: string, data: string): Promise<void>;
+  historyReadSnapshot(path: string, id: string): Promise<Uint8Array>;
+  historyWriteSnapshot(path: string, id: string, bytes: Uint8Array): Promise<void>;
+  historyDeleteSnapshot(path: string, id: string): Promise<void>;
+  /** Renames the document's history folder out of the way, without deleting anything. */
+  historySetAside(path: string): Promise<void>;
+  /** Copies the history folder of `from` to sit beside `to`. */
+  historyCopy(from: string, to: string): Promise<void>;
   saveDocAs(startDir: string | null, title: string, data: string): Promise<string | null>;
   /** Shows the export dialog; the chosen file's extension picks the format. */
   chooseExportPath(startDir: string | null, title: string, formats: { ext: string; label: string }[]): Promise<string | null>;
@@ -60,7 +70,7 @@ export type UpdateStatus = { currentVersion: string } & (
 );
 
 export type MenuCommand =
-  | 'new' | 'open' | 'import' | 'save' | 'saveAs' | 'export' | 'settings' | 'home' | 'metrics' | 'focus'
+  | 'new' | 'open' | 'import' | 'save' | 'saveAs' | 'saveVersion' | 'versions' | 'export' | 'settings' | 'home' | 'metrics' | 'focus'
   | 'deleteSelection' | 'deleteSelectionKeepCredit';
 
 declare global {
@@ -83,9 +93,13 @@ interface DocFile {
   wordCount: number;
   createdAt: number;
   updatedAt: number;
+  /** Ties the file to its history folder. Added when its first version is saved. */
+  historyId?: string;
 }
 
-export function serializeDoc(doc: { title: string; content: JSONContent; wordCount: number; createdAt: number; updatedAt: number }): string {
+export function serializeDoc(doc: {
+  title: string; content: JSONContent; wordCount: number; createdAt: number; updatedAt: number; historyId?: string;
+}): string {
   const file: DocFile = {
     format: 'nanowriter',
     version: 1,
@@ -94,6 +108,7 @@ export function serializeDoc(doc: { title: string; content: JSONContent; wordCou
     wordCount: doc.wordCount,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
+    historyId: doc.historyId,
   };
   return JSON.stringify(file);
 }
@@ -109,6 +124,7 @@ export function parseDoc(text: string): Omit<DocFile, 'format' | 'version'> {
     wordCount: data.wordCount ?? 0,
     createdAt: data.createdAt ?? Date.now(),
     updatedAt: data.updatedAt ?? Date.now(),
+    historyId: typeof data.historyId === 'string' ? data.historyId : undefined,
   };
 }
 

@@ -9,6 +9,14 @@ describe('.nwd files', () => {
     expect(parseDoc(serializeDoc(doc))).toEqual(doc);
   });
 
+  it('keep the history ID, and do without one', () => {
+    const doc = { title: 'A', content, wordCount: 3, createdAt: 1, updatedAt: 2 };
+    expect(parseDoc(serializeDoc({ ...doc, historyId: 'h1' })).historyId).toBe('h1');
+    expect(parseDoc(serializeDoc(doc)).historyId).toBeUndefined();
+    expect(serializeDoc(doc)).not.toContain('historyId');
+    expect(parseDoc(JSON.stringify({ format: 'nanowriter', content, historyId: 5 })).historyId).toBeUndefined();
+  });
+
   it('reject other JSON', () => {
     expect(() => parseDoc('{"hello":1}')).toThrow("isn't an AuthorsNote document");
     expect(() => parseDoc('{"format":"nanowriter","content":{"type":"nope"}}')).toThrow();
