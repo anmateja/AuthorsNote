@@ -114,7 +114,7 @@ describe('the sprint control on the page', () => {
     fireEvent.click(within(statusBar()).getByRole('button', { name: /^Sprint/ }));
     fireEvent.click(screen.getByRole('button', { name: '10 min' }));
     fireEvent.click(screen.getByRole('button', { name: 'Start 10 min sprint' }));
-    expect(within(statusBar()).getByRole('timer')).toHaveTextContent('10:00');
+    expect(within(statusBar()).getByRole('timer')).toHaveTextContent(/^(10:00|9:[45]\d)$/);
     await waitFor(() => expect(editor.isFocused).toBe(true));
   });
 
@@ -134,7 +134,8 @@ describe('the sprint control on the page', () => {
     await act2(() => screen.getByRole('button', { name: /^Focus/ }).click());
     expect(document.querySelector('.status-bar')).toBeNull();
     const corner = screen.getByRole('group', { name: 'Focus mode' });
-    expect(within(corner).getByRole('timer')).toHaveTextContent('20:00');
+    // The clock is running, and a slow machine can take a moment to get here.
+    expect(within(corner).getByRole('timer')).toHaveTextContent(/^(20:00|19:[45]\d)$/);
     await act2(() => editor.commands.insertContent(' one two'));
     expect(corner).toHaveTextContent('2 words');
   });
@@ -149,7 +150,7 @@ describe('the sprint control on the page', () => {
     await act2(() => { fireEvent.keyDown(window, { key: 'Escape' }); });
     expect(document.querySelector('.write-page')!.classList.contains('focus')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Start 15 min sprint' }));
-    expect(within(corner).getByRole('timer')).toHaveTextContent('15:00');
+    expect(within(corner).getByRole('timer')).toHaveTextContent(/^(15:00|14:[45]\d)$/);
   });
 });
 

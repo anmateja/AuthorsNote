@@ -1,6 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach } from 'vitest';
+
+// How long waitFor and findBy keep trying. Only an upper limit: they finish as soon as
+// they succeed. The default of 1 s can run out on a busy CI machine while code loads.
+configure({ asyncUtilTimeout: 10_000 });
 
 // Electron-side tests run under Node, with no DOM to tidy up.
 if (typeof document !== 'undefined') {

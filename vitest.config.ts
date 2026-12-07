@@ -9,6 +9,8 @@ export default defineConfig({
     setupFiles: ['test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,mjs}', 'build/**/*.test.ts'],
     restoreMocks: true,
+    // Only an upper limit. These tests load real editors, which is slow on a busy machine.
+    testTimeout: 30_000,
     // Node 25's built-in localStorage would otherwise hide the simulated browser's.
     execArgv: ['--no-experimental-webstorage'],
   },

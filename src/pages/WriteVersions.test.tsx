@@ -29,7 +29,7 @@ async function openDoc(text = 'one two three') {
 }
 
 /** Waits for typing to be saved, the way pausing does. */
-const settle = () => waitFor(() => expect(screen.queryByText('Saving…')).toBeNull(), { timeout: 2000 });
+const settle = () => waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
 
 async function type(text: string) {
   await act2(() => mainEditor().commands.insertContentAt(mainEditor().state.doc.content.size - 1, text));
@@ -426,7 +426,7 @@ describe('comparing versions', () => {
     expect(summary()).toHaveTextContent('The words and formatting are the same.');
 
     await type(' today');
-    await waitFor(() => expect(addedText()).toBe(' today'), { timeout: 3000 });
+    await waitFor(() => expect(addedText()).toBe(' today'));
     expect(summary()).toHaveTextContent('1 change');
     expect(screen.getByText('Change 1 of 1')).toBeInTheDocument();
   });
