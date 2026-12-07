@@ -7,6 +7,7 @@ import { Settings } from './pages/Settings';
 import { Write } from './pages/Write';
 import { Icon } from './components/Icon';
 import { saveEverything, useAppState } from './lib/store';
+import { StorageWarning } from './components/StorageWarning';
 import { UpdateBanner } from './components/UpdateBanner';
 import { desktop } from './lib/desktop';
 import { useDocCommands } from './lib/useDocCommands';
@@ -44,7 +45,7 @@ function useDesktopIntegration() {
 }
 
 function Layout() {
-  const { settings, docs, storageError } = useAppState();
+  const { settings, docs, storageError, storageAtRisk } = useAppState();
   const { newDoc } = useDocCommands();
   const lastId = settings.lastEditedId && docs[settings.lastEditedId] ? settings.lastEditedId : null;
   useDesktopIntegration();
@@ -65,6 +66,7 @@ function Layout() {
       </header>
       {storageError && <div className="banner error" role="alert">{storageError}</div>}
       {desktop && <UpdateBanner />}
+      {storageAtRisk && !settings.storageWarningHidden && <StorageWarning />}
       <main>
         <Outlet />
       </main>

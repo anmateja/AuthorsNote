@@ -86,6 +86,8 @@ export interface Settings {
   customFormats: CustomFormat[];
   /** The writer ticked "Don't show this again" on the tip about typing in text messages. */
   chatTipHidden: boolean;
+  /** The writer ticked "Don't show this again" on the warning that the browser may clear their work. */
+  storageWarningHidden: boolean;
   /** Side by side: the left document's share of the width, from SPLIT_MIN to SPLIT_MAX. */
   splitRatio: number;
   /** Focus mode: keep the line being written in the middle of the screen. */
@@ -109,6 +111,8 @@ export interface AppState {
   daily: Record<DayKey, number>;
   settings: Settings;
   storageError: string | null;
+  /** The browser hasn't agreed to keep this site's data, and the writer hasn't closed the warning. */
+  storageAtRisk: boolean;
 }
 
 export const DEFAULT_GOAL = 50000;
@@ -124,6 +128,7 @@ const DEFAULT_SETTINGS: Settings = {
   goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null, theme: null,
   customFormats: [],
   chatTipHidden: false,
+  storageWarningHidden: false,
   splitRatio: 0.5,
   typewriterMode: false,
   sprintMinutes: DEFAULT_SPRINT_MINUTES,
@@ -179,6 +184,7 @@ function load(): AppState {
     daily: readJSON<Record<DayKey, number>>(DAILY_KEY) ?? {},
     settings: loadSettings(),
     storageError: null,
+    storageAtRisk: false,
   };
 }
 
@@ -484,7 +490,15 @@ let askedToPersist = false;
 function requestPersistentStorage() {
   if (desktop || askedToPersist) return;
   askedToPersist = true;
-  navigator.storage?.persist?.().catch(() => {});
+  void askToKeepData().then((kept) => {
+    if (!kept) setState({ storageAtRisk: true });
+  });
+}
+
+/** Whether the browser agreed. One too old to be asked counts as agreeing, since nothing can be done about it. */
+async function askToKeepData(): Promise<boolean> {
+  if (!navigator.storage?.persist) return true;
+  return navigator.storage.persist().catch(() => false);
 }
 
 /** A failed recovery point gets one mention until one succeeds again, as they're saved without being asked for. */
@@ -583,6 +597,8 @@ export const actions = {
     const content = details.content ?? start.content;
     const wordCount = details.wordCount ?? start.wordCount;
     if (kind === 'recovery' && (!canStoreVersions() || (!start.historyId && !wordCount))) return null;
+    // Before anything can decide there's nothing new to store: the writer's work is at risk regardless.
+    requestPersistentStorage();
     // Before the task below, so the ID is saved into the file first.
     if (!start.historyId) updateDoc(id, { historyId: newId() });
     return enqueueFileTask(async () => {
@@ -620,7 +636,6 @@ export const actions = {
         updatedAt: now,
       };
       await putMakingRoom(store, ref, meta, snapshot);
-      requestPersistentStorage();
       // A failure here leaves a few too many recovery points, which the next one tidies up.
       if (kind === 'recovery') await thinRecoveryPoints(store, ref).catch(() => {});
       return meta;
@@ -940,6 +955,20 @@ export const actions = {
 
   setSplitRatio(ratio: number) {
     updateSettings({ splitRatio: clampSplit(ratio) });
+  },
+
+  /** The writer asked to try again. Chrome and Edge decide afresh, and Firefox may ask the writer. */
+  retryPersistentStorage() {
+    return askToKeepData();
+  },
+
+  dismissStorageWarning(neverAgain = false) {
+    setState({ storageAtRisk: false });
+    if (neverAgain) updateSettings({ storageWarningHidden: true });
+  },
+
+  setStorageWarningHidden(storageWarningHidden: boolean) {
+    updateSettings({ storageWarningHidden });
   },
 
   setChatTipHidden(chatTipHidden: boolean) {

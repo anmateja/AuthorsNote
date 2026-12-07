@@ -41,6 +41,63 @@ describe('asking the browser to keep the data', () => {
   });
 });
 
+describe('when the browser refuses to keep the data', () => {
+  const saveAnswering = async (answer: () => Promise<boolean>) => {
+    persist.mockImplementationOnce(answer);
+    const id = await doc();
+    await store.actions.saveVersion(id, { name: 'One' });
+    await vi.waitFor(() => expect(persist).toHaveBeenCalled());
+    await Promise.resolve();
+  };
+
+  it('warns the writer', async () => {
+    await saveAnswering(async () => false);
+    await vi.waitFor(() => expect(store.getState().storageAtRisk).toBe(true));
+  });
+
+  it('warns the writer even when there turns out to be nothing new to store', async () => {
+    persist.mockResolvedValueOnce(true);
+    const id = await doc();
+    await store.actions.saveRecoveryPoint(id, 'First');
+    vi.resetModules();
+    store = await import('./store');
+    persist.mockClear();
+    persist.mockResolvedValueOnce(false);
+    expect(await store.actions.saveRecoveryPoint(id, 'Same text')).toBeNull();
+    expect(persist).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(store.getState().storageAtRisk).toBe(true));
+  });
+
+  it('warns the writer if asking fails, too', async () => {
+    await saveAnswering(async () => { throw new Error('No'); });
+    await vi.waitFor(() => expect(store.getState().storageAtRisk).toBe(true));
+  });
+
+  it("doesn't warn when the browser agrees", async () => {
+    await saveAnswering(async () => true);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(store.getState().storageAtRisk).toBe(false);
+  });
+
+  it("doesn't warn in a browser that can't be asked", async () => {
+    Object.defineProperty(navigator, 'storage', { value: undefined, configurable: true });
+    const id = await doc();
+    await store.actions.saveVersion(id, { name: 'One' });
+    await new Promise((done) => setTimeout(done, 20));
+    expect(store.getState().storageAtRisk).toBe(false);
+  });
+
+  it('closing it lasts for the session, and only the tick is remembered', async () => {
+    await saveAnswering(async () => false);
+    await vi.waitFor(() => expect(store.getState().storageAtRisk).toBe(true));
+    store.actions.dismissStorageWarning();
+    expect(store.getState().storageAtRisk).toBe(false);
+    expect(store.getState().settings.storageWarningHidden).toBe(false);
+    store.actions.dismissStorageWarning(true);
+    expect(store.getState().settings.storageWarningHidden).toBe(true);
+  });
+});
+
 describe('thinning', () => {
   it('happens as recovery points are added, and leaves saved versions alone', async () => {
     const id = await doc();
