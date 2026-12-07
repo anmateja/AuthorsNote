@@ -1,5 +1,5 @@
 import { useEditorState, type Editor } from '@tiptap/react';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Icon } from './Icon';
 import { fmtNum } from '../lib/dates';
 import { closeFind, describeReplaceAll, getFind, replaceAll, replaceCurrent, setFind, stepFind } from '../lib/findReplace';
@@ -29,14 +29,16 @@ export function FindBar({ editor, opened, onClose, onNotice, onBeforeReplaceAll 
 
   // Words copied in from the document are selected once they show in the box,
   // so typing replaces them. (This effect has to come before the one below.)
+  // Both run before the browser can handle another key. Otherwise the box could take
+  // the cursor, then have what was just typed overwritten when the words arrive.
   const prefilled = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (prefilled.current === query) findInput.current?.select();
     prefilled.current = null;
   }, [query]);
 
   // Start from the selected words, as most find boxes do.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const { from, to } = editor.state.selection;
     const selected = editor.state.doc.textBetween(from, to, '\n');
     if (selected && !selected.includes('\n')) {

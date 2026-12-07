@@ -67,6 +67,21 @@ try {
   check('Ctrl+Z undoes all of it', (await prose.innerText()).trim() === 'Maya met Al. Also Maya left.', await prose.innerText());
   check('undo reaches the file', fs.readFileSync(path.join(docs, files[0]), 'utf8').includes('Maya'));
   check("undo leaves today's count alone", (await statusBar()).includes(`${today} written today`), await statusBar());
+
+  // With text selected, the selected words fill the box. Typing straight away must still
+  // replace them whole. Losing the race was rare, so this needs many tries to catch it.
+  const lost = [];
+  for (let round = 0; round < 40; round++) {
+    await prose.click();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+f');
+    await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Find');
+    await page.keyboard.type('flood');
+    const typed = await page.getByLabel('Find', { exact: true }).inputValue();
+    if (typed !== 'flood') lost.push(typed);
+    await page.keyboard.press('Escape');
+  }
+  check('typing straight after Ctrl+F keeps every letter', lost.length === 0, lost.join(', '));
 } catch (e) {
   results.push(`FAIL  threw: ${e.message}`);
 } finally {
