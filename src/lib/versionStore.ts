@@ -20,6 +20,11 @@ export interface HistoryRef {
   filePath?: string;
 }
 
+export type ComposePart = 'sources' | 'work';
+const COMPOSE_PARTS: ComposePart[] = ['sources', 'work'];
+/** A name that a version's own ID can't take. It goes through the same checks, and sits with the snapshots. */
+const composeName = (ref: HistoryRef, part: ComposePart) => `compose-${part}-${ref.historyId}`;
+
 export interface VersionStore {
   /** The history's versions, newest first, without tombstones. */
   list(ref: HistoryRef): Promise<VersionMeta[]>;
@@ -33,6 +38,10 @@ export interface VersionStore {
   remove(ref: HistoryRef, id: string): Promise<void>;
   /** The document was deleted. On the desktop its sidecar has gone to the Recycle Bin with it. */
   removeHistory(ref: HistoryRef): Promise<void>;
+  /** Part of an unfinished composition, or null if there isn't one. Lives with the history, but isn't a version. */
+  readCompose(ref: HistoryRef, part: ComposePart): Promise<Uint8Array | null>;
+  writeCompose(ref: HistoryRef, part: ComposePart, bytes: Uint8Array): Promise<void>;
+  removeCompose(ref: HistoryRef): Promise<void>;
   /** The whole history, tombstones included, as one plain zip: for the future move to a server, not for writers. */
   dump(ref: HistoryRef): Promise<Uint8Array>;
   /** Merges a dump back in. For a version in both, the one changed last wins. */
@@ -210,6 +219,26 @@ export function createIndexedDbStore(idb: IDBFactory): VersionStore {
         tx.objectStore(META).put(toTombstone(v));
         tx.objectStore(BLOBS).delete(v.id);
       }
+      for (const part of COMPOSE_PARTS) tx.objectStore(BLOBS).delete(composeName({ historyId }, part));
+      await finished(tx);
+    },
+
+    async readCompose(ref, part) {
+      const db = await open();
+      return (await done(db.transaction(BLOBS, 'readonly').objectStore(BLOBS).get(composeName(ref, part))) as Uint8Array | undefined) ?? null;
+    },
+
+    async writeCompose(ref, part, bytes) {
+      const db = await open();
+      const tx = db.transaction(BLOBS, 'readwrite');
+      tx.objectStore(BLOBS).put(bytes, composeName(ref, part));
+      await finished(tx);
+    },
+
+    async removeCompose(ref) {
+      const db = await open();
+      const tx = db.transaction(BLOBS, 'readwrite');
+      for (const part of COMPOSE_PARTS) tx.objectStore(BLOBS).delete(composeName(ref, part));
       await finished(tx);
     },
 
@@ -316,6 +345,25 @@ export function createDesktopStore(api: SidecarApi): VersionStore {
 
     async removeHistory() {
       // Nothing to do: trashDoc sends the sidecar to the Recycle Bin along with the document.
+    },
+
+    async readCompose(ref, part) {
+      try {
+        return new Uint8Array(await api.historyReadSnapshot(fileOf(ref), composeName(ref, part)));
+      } catch (e) {
+        if (/ENOENT|missing/i.test(e instanceof Error ? e.message : String(e))) return null;
+        throw e;
+      }
+    },
+
+    async writeCompose(ref, part, bytes) {
+      await forWriting(ref);
+      await api.historyWriteSnapshot(fileOf(ref), composeName(ref, part), bytes);
+    },
+
+    async removeCompose(ref) {
+      // The work goes first: without it, the drafts alone don't count as a composition.
+      for (const part of [...COMPOSE_PARTS].reverse()) await api.historyDeleteSnapshot(fileOf(ref), composeName(ref, part));
     },
 
     async dump(ref) {

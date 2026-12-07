@@ -93,14 +93,18 @@ async function pipeThrough(bytes: Uint8Array, stream: CompressionStream | Decomp
   return out;
 }
 
+export const gzipJSON = (value: unknown) => pipeThrough(new TextEncoder().encode(JSON.stringify(value)), new CompressionStream('gzip'));
+
+export const gunzipJSON = async (bytes: Uint8Array): Promise<unknown> =>
+  JSON.parse(new TextDecoder().decode(await pipeThrough(bytes, new DecompressionStream('gzip'))));
+
 export async function encodeSnapshot(title: string, content: JSONContent): Promise<Uint8Array> {
   const snapshot: Snapshot = { schemaVersion: VERSION_SCHEMA, title, content };
-  return pipeThrough(new TextEncoder().encode(JSON.stringify(snapshot)), new CompressionStream('gzip'));
+  return gzipJSON(snapshot);
 }
 
 export async function decodeSnapshot(bytes: Uint8Array): Promise<Snapshot> {
-  const text = new TextDecoder().decode(await pipeThrough(bytes, new DecompressionStream('gzip')));
-  const snapshot = JSON.parse(text) as Partial<Snapshot>;
+  const snapshot = await gunzipJSON(bytes) as Partial<Snapshot>;
   if (typeof snapshot.schemaVersion !== 'number' || snapshot.content?.type !== 'doc') {
     throw new Error("This version's data isn't readable.");
   }

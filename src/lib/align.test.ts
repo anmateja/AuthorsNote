@@ -343,7 +343,7 @@ describe('building the result', () => {
       { type: 'text', text: ' and a link', marks: [{ type: 'link', attrs: { href: 'https://example.com' } }] },
     ] };
     const table: JSONContent = { type: 'table', content: [{ type: 'tableRow', content: [{ type: 'tableCell', attrs: { colspan: 2 }, content: [p('cell text here')] }] }] };
-    const chat: JSONContent = { type: 'chat', attrs: { title: 'Group', owner: 'Mara' }, content: [
+    const chat: JSONContent = { type: 'chat', attrs: { title: 'Group' }, content: [
       { type: 'chatMessage', attrs: { sender: 'Mara', time: '10:04' }, content: [{ type: 'text', text: 'on my way home now' }] },
     ] };
     const other = [rich, table, chat];
