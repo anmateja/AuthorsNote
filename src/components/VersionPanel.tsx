@@ -9,10 +9,11 @@ import { SaveVersionDialog } from './SaveVersionDialog';
 /** Safari can clear a site's data after seven days of browsing without visiting it. */
 const isSafari = () => /^((?!chrome|chromium|android|edg).)*safari/i.test(navigator.userAgent);
 
-function Entry({ version, previewing, onPreview, onRestore, onKeep, onEdit, onDelete }: {
+function Entry({ version, previewing, onPreview, onCompare, onRestore, onKeep, onEdit, onDelete }: {
   version: VersionMeta;
   previewing: boolean;
   onPreview: () => void;
+  onCompare: () => void;
   onRestore: () => void;
   /** A recovery point can be kept as a saved version. */
   onKeep?: () => void;
@@ -40,6 +41,7 @@ function Entry({ version, previewing, onPreview, onRestore, onKeep, onEdit, onDe
       {version.note && <div className="version-note">{version.note}</div>}
       <div className="version-actions">
         <button className="link-btn" aria-label={`Preview ${label}`} onClick={onPreview}>Preview</button>
+        <button className="link-btn" aria-label={`Compare ${label}`} onClick={onCompare}>Compare</button>
         <button className="link-btn" aria-label={`Restore ${label}`} onClick={onRestore}>Restore</button>
         {onKeep && <button className="link-btn" aria-label={`Keep ${label}`} onClick={onKeep}>Keep</button>}
         {onEdit && <button className="link-btn" aria-label={`Rename ${label}`} onClick={onEdit}>Rename</button>}
@@ -53,12 +55,13 @@ function Entry({ version, previewing, onPreview, onRestore, onKeep, onEdit, onDe
  * The list of a document's versions: the ones the writer saved, with the ones
  * the app saved folded away below. `refresh` goes up when a version has been added.
  */
-export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPreview, onRestore, onClose, onError }: {
+export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPreview, onCompare, onRestore, onClose, onError }: {
   docId: string;
   refresh: number;
   previewingId: string | null;
   onSaveNew: () => void;
   onPreview: (version: VersionMeta) => void;
+  onCompare: (version: VersionMeta) => void;
   onRestore: (version: VersionMeta) => void;
   onClose: () => void;
   onError: (message: string) => void;
@@ -127,6 +130,7 @@ export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPrevie
                   version={v}
                   previewing={v.id === previewingId}
                   onPreview={() => onPreview(v)}
+                  onCompare={() => onCompare(v)}
                   onRestore={() => onRestore(v)}
                   onEdit={() => setEditing(v)}
                   onDelete={() => remove(v)}
@@ -148,6 +152,7 @@ export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPrevie
                     version={v}
                     previewing={v.id === previewingId}
                     onPreview={() => onPreview(v)}
+                    onCompare={() => onCompare(v)}
                     onRestore={() => onRestore(v)}
                     onKeep={() => setKeeping(v)}
                   />

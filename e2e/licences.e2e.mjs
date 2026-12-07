@@ -31,7 +31,7 @@ try {
   const names = await frame.locator('h2').allInnerTexts();
   const text = await frame.locator('body').innerText();
   check('it lists many packages', names.length > 50, String(names.length));
-  check('including the ones the editor is built on', ['react ', '@tiptap/core ', 'prosemirror-model ', 'docx ', 'jszip ', 'mammoth ', 'recharts ']
+  check('including the ones the editor is built on', ['react ', '@tiptap/core ', 'prosemirror-model ', 'docx ', 'jszip ', 'mammoth ', 'recharts ', 'diff ']
     .every((n) => names.some((h) => h.startsWith(n))), names.slice(0, 5).join(', '));
   check('and what packages carry inside them', names.some((h) => h.startsWith('pako ')));
   check('and the updater the desktop app loads', names.some((h) => h.startsWith('electron-updater ')));

@@ -147,6 +147,24 @@ try {
   check('with no divider', (await page.getByRole('separator').count()) === 0);
   check('and Side by side is offered again', await page.getByRole('button', { name: /Side by side/ }).isVisible());
   await shot('3-closed');
+
+  // Opening the other document on the left this time.
+  const newLeft = page.getByRole('region', { name: 'Left document' });
+  const newRight = page.getByRole('region', { name: 'Right document' });
+  await page.getByRole('button', { name: /Side by side/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Left' }).click();
+  await shot('4-side-choice');
+  await page.getByRole('menuitem', { name: 'Draft' }).click();
+  await newLeft.waitFor();
+  await wait(300);
+  check('a document can open on the left', (await newLeft.locator('.ProseMirror').innerText()) !== (await newRight.locator('.ProseMirror').innerText())
+    && (await newRight.locator('.ProseMirror').innerText()).includes('Then the flood'));
+  check('the left one really is on the left', (await newLeft.boundingBox()).x < (await newRight.boundingBox()).x);
+  check('the document in use stays the active side', (await newRight.getAttribute('class')).includes('active'));
+  await page.keyboard.type(' Still typing.');
+  await wait(300);
+  check('and keeps the cursor', (await newRight.locator('.ProseMirror').innerText()).includes('Still typing.'));
+  await shot('5-opened-left');
 } catch (e) {
   results.push(`FAIL  threw: ${e.message}`);
 } finally {

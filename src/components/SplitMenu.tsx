@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAppState } from '../lib/store';
+import { actions, useAppState, type SplitSide } from '../lib/store';
 import { Icon } from './Icon';
 
-/** The "Side by side" button: pick a second document to show next to this one. */
+const SIDES: { side: SplitSide; label: string }[] = [{ side: 'left', label: 'Left' }, { side: 'right', label: 'Right' }];
+
+/**
+ * The "Side by side" button: pick a second document to show next to this one, and
+ * which side it lands on. The side is remembered for next time. In the address, the
+ * first document is always the left one.
+ */
 export function SplitMenu({ docId }: { docId: string }) {
-  const { docs, projects } = useAppState();
+  const { docs, projects, settings } = useAppState();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -38,8 +44,21 @@ export function SplitMenu({ docId }: { docId: string }) {
       {open && (
         <div className="menu-list right split-menu" role="menu" aria-label="Open next to this document">
           {others.length === 0 && <p className="muted split-menu-empty">There are no other documents yet.</p>}
+          {others.length > 0 && (
+            <div className="split-side" role="group" aria-label="Side to open it on">
+              <span className="split-side-label">Open it on the</span>
+              {SIDES.map(({ side, label }) => (
+                <button key={side} type="button" role="menuitemradio" aria-checked={settings.splitSide === side} onClick={() => actions.setSplitSide(side)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {others.map((d) => (
-            <button key={d.id} role="menuitem" onClick={() => { setOpen(false); navigate(`/write/${docId}?with=${d.id}`); }}>
+            <button key={d.id} role="menuitem" onClick={() => {
+              setOpen(false);
+              navigate(settings.splitSide === 'left' ? `/write/${d.id}?with=${docId}` : `/write/${docId}?with=${d.id}`);
+            }}>
               {d.title}
               {d.projectId && projects[d.projectId] && <small>{projects[d.projectId].name}</small>}
             </button>

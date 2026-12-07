@@ -1,5 +1,5 @@
 // Tests version history in the real desktop app: saving from the panel and the menu's
-// shortcut, the sidecar folder on disk, previewing, restoring with word counts unchanged,
+// shortcut, the sidecar folder on disk, previewing, comparing, restoring with word counts unchanged,
 // undoing a restore, history following a rename, deleting a version, focus mode, restarting,
 // the recovery points saved on closing, after a forced quit, before a large deletion and
 // before Replace all, keeping one, and Settings' figures.
@@ -120,9 +120,47 @@ try {
   check('the preview shows the old text', previewed.includes('first draft') && !previewed.includes('many more'), previewed);
   check('the preview is read-only', await page.locator('.version-preview .ProseMirror').getAttribute('contenteditable') === 'false');
   check('the document keeps its text beside it', (await mainText()).includes('many more'));
+  const previewBox = await page.locator('.version-preview').boundingBox();
+  const mainBox = await page.locator('.doc-body > .paper-scroll').boundingBox();
+  const panelBox = await panel().boundingBox();
+  check('the preview is left of the document, with the list on the right', previewBox.x < mainBox.x && mainBox.x < panelBox.x);
   await shot('versions-preview');
   await wait(600);
   check('previewing changes no counts', await todayWords() === counted);
+
+  // ---------- comparing ----------
+  // Record whether the comparison really happens in a worker, since one that can't start falls back quietly.
+  await page.evaluate(() => {
+    window.__workers = [];
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', () => window.__workers.push('answered'));
+        this.addEventListener('error', (e) => window.__workers.push(`failed: ${e.message}`));
+      }
+    };
+  });
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const compared = page.locator('.version-compare-text');
+  await compared.locator('.diff-added').first().waitFor();
+  check('comparing runs in a worker', (await page.evaluate(() => window.__workers)).includes('answered'), await page.evaluate(() => window.__workers.join()));
+  check('comparing shows what was added since', (await compared.locator('.diff-added').allInnerTexts()).join('').includes('Unsaved ending'), await compared.innerText());
+  check('comparing marks the current change', await compared.locator('.diff-current').count() > 0);
+  const added = compared.locator('.diff-added').first();
+  check('added text is underlined, not only coloured', (await added.evaluate((el) => getComputedStyle(el).textDecorationLine)) === 'underline');
+  check('added text has a label for screen readers', (await added.evaluate((el) => getComputedStyle(el, '::before').content)).includes('added'));
+  check('the labels stay out of the text', !(await compared.innerText()).includes('end added'));
+  await shot('versions-compare');
+  const picker = page.getByRole('combobox', { name: 'Compare with' });
+  await picker.selectOption({ label: await picker.locator('option', { hasText: 'Second draft' }).innerText() });
+  await page.getByText(/From First draft to Second draft/).waitFor();
+  check('two versions compare from older to newer', !(await compared.innerText()).includes('Unsaved ending'), await compared.innerText());
+  await wait(600);
+  check('comparing changes no counts', await todayWords() === counted);
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await page.locator('.version-preview .ProseMirror').waitFor();
+  check('turning comparing off shows the version again', (await page.locator('.version-preview .ProseMirror').innerText()).includes('first draft'));
 
   // ---------- restoring ----------
   await page.getByRole('button', { name: 'Restore this version' }).click();
