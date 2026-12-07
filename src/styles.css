@@ -361,7 +361,12 @@ main { flex: 1; display: flex; flex-direction: column; }
 .find-match { background: rgba(169, 73, 214, 0.25); border-radius: 2px; }
 .find-current { background: var(--accent); color: #fff; }
 
-.notice { margin: 12px auto 0; padding: 8px 14px; border-radius: 8px; background: var(--hover); color: var(--text); font-size: 14px; }
+.notice-holder { position: relative; height: 0; z-index: 25; }
+.notice {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(640px, 90vw); padding: 8px 14px;
+  border: 1px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--text); font-size: 14px; box-shadow: var(--shadow); pointer-events: none;
+}
 
 .paper-scroll { flex: 1; overflow: auto; padding: 32px 16px 64px; }
 .paper {
@@ -555,6 +560,11 @@ main { flex: 1; display: flex; flex-direction: column; }
 .status-doc { margin-right: 8px; padding-right: 8px; border-right: 1px solid var(--border); font-weight: 600; color: var(--text); }
 .split-menu { min-width: 260px; max-height: 320px; overflow-y: auto; }
 .split-menu-empty { margin: 0; padding: 8px 10px; font-size: 14px; }
+.split-side { display: flex; align-items: center; gap: 4px; padding: 4px 6px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--text-muted); }
+.split-side-label { flex: 1; }
+.menu-list .split-side button { padding: 4px 10px; border: 1px solid var(--border); color: var(--text); }
+.menu-list .split-side button[aria-checked='true'] { border-color: var(--accent); color: var(--accent-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+.menu-list .split-side button[aria-checked='true']::before { content: '✓ '; }
 /* Each side is narrow, so the page keeps more of it for words. */
 .write-page.split .paper { padding: 56px 40px; }
 .write-page.split .paper-scroll { padding: 16px 8px 48px; }
@@ -650,13 +660,57 @@ main { flex: 1; display: flex; flex-direction: column; }
 .version-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
 .version-safari { margin: 0; font-size: 13px; }
 .version-recovery summary { cursor: pointer; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
-.version-preview { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-2); border-left: 1px solid var(--border); }
+/* The line down its side is a shadow, as a border would take a pixel from the draft's width. */
+.version-preview { position: relative; flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-2); box-shadow: 1px 0 0 var(--border); }
+/* Two exactly equal columns. In a flex row the document's padding would make its pane wider, and its lines wrap differently. */
+@media (min-width: 901px) {
+  .doc-body:has(> .version-preview) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); }
+  .doc-body:has(> .version-preview) > .version-panel { width: 340px; }
+  .write-page.split .doc-body:has(> .version-preview) > .version-panel { width: 280px; }
+}
+.version-preview-scroll { flex: 1; min-height: 0; overflow: auto; }
+/* At least the pane's full height, so the card can always scroll out of the way. */
+.version-preview-scroll .paper-scroll { overflow: visible; min-height: 100%; }
 .version-preview-head {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 16px;
   background: var(--surface); border-bottom: 1px solid var(--border);
 }
 .version-preview-title { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .version-preview-actions { display: flex; gap: 6px; }
+.version-preview-actions [aria-pressed='true'] { border-color: var(--accent); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
+.version-compare-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 16px;
+  background: var(--surface); border-bottom: 1px solid var(--border); font-size: 14px;
+}
+.version-compare-with select { max-width: 280px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--paper); color: var(--text); }
+.version-compare-nav {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px;
+  width: max-content; max-width: calc(100% - 24px); padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px;
+}
+.version-compare-position { min-width: 110px; text-align: center; }
+.version-compare-summary { flex-basis: 100%; margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+.diff-key { white-space: nowrap; }
+/* Fixed tints work on both themes' paper. The line through or under means colour is never the only sign. */
+.diff-added, .diff-removed { border-radius: 2px; padding: 0 1px; }
+.diff-added { background: rgba(46, 160, 67, 0.25); text-decoration: underline; text-decoration-thickness: 2px; }
+.diff-removed { background: rgba(218, 54, 51, 0.18); text-decoration: line-through; text-decoration-thickness: 2px; }
+/* Blocks out of view aren't laid out, so a comparison with thousands of changes doesn't hold up the page. */
+.version-compare-text > * { content-visibility: auto; contain-intrinsic-size: auto 3em; }
+.version-compare-text .diff-current { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Screen readers read these out, and they don't get copied with the text. */
+.version-compare-text :is(.diff-added, .diff-removed)::before,
+.version-compare-text :is(.diff-added, .diff-removed)::after {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.version-compare-text .diff-added::before { content: 'added: '; }
+.version-compare-text .diff-added::after { content: ' end added. '; }
+.version-compare-text .diff-removed::before { content: 'removed: '; }
+.version-compare-text .diff-removed::after { content: ' end removed. '; }
+.version-compare-text [data-diff-block='format']::before {
+  content: 'Formatting changed'; display: block; color: var(--text-muted); font: italic 0.75em var(--font-ui); text-indent: 0;
+}
+.version-compare-text hr[data-diff-block='added']::after { content: '*   *   *   added'; }
+.version-compare-text hr[data-diff-block='removed']::after { content: '*   *   *   removed'; text-decoration: line-through; }
 .write-page.split .version-panel { flex-basis: 280px; }
 .version-dialog { width: min(460px, 100%); }
 .version-dialog .field { margin-bottom: 12px; }
@@ -668,7 +722,9 @@ main { flex: 1; display: flex; flex-direction: column; }
 @media (max-width: 900px) {
   .doc-body { flex-direction: column; }
   .version-panel { flex: 0 0 auto; max-height: 45%; border-left: none; border-top: 1px solid var(--border); }
-  .version-preview { border-left: none; border-top: 1px solid var(--border); }
+  /* Stacked on a narrow screen, the document stays on top, where the writer is working. */
+  .version-preview { order: 1; box-shadow: none; border-top: 1px solid var(--border); }
+  .version-panel { order: 2; }
 }
 
 /* Fixed colours, the same in both themes: the dark theme's --danger is too pale for white text this size. */

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
-import { Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Write } from './Write';
 import { actions, getState } from '../lib/store';
@@ -327,5 +327,152 @@ describe('managing versions', () => {
       };
     });
     expect(remaining).toBe(0);
+  });
+});
+
+describe('notices', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('stay for 5 seconds, then go', async () => {
+    const id = await actions.createDoc('Chapter', paragraph('one'), 1);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    render(<MemoryRouter initialEntries={[{ pathname: `/write/${id}`, state: { notice: 'Imported it.' } }]}>{page}</MemoryRouter>);
+    expect(screen.getByText('Imported it.')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(4900); });
+    expect(screen.getByText('Imported it.')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(screen.queryByText('Imported it.')).toBeNull();
+  });
+});
+
+describe('comparing versions', () => {
+  const compared = () => document.querySelector('.version-compare-text');
+  const addedText = () => [...document.querySelectorAll('.version-compare-text .diff-added')].map((el) => el.textContent).join('|');
+  const removedText = () => [...document.querySelectorAll('.version-compare-text .diff-removed')].map((el) => el.textContent).join('|');
+  const summary = () => screen.getByText(/^From /);
+  const compare = async (label: string) => {
+    fireEvent.click(panel().getByRole('button', { name: `Compare ${label}` }));
+    await waitFor(() => expect(summary()).toBeInTheDocument());
+  };
+  const setText = async (text: string) => {
+    await act2(() => mainEditor().commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }, { emitUpdate: true }));
+    await settle();
+  };
+
+  it('shows what has changed since a version, in the current document', async () => {
+    await openDoc('the old ferry left at dawn');
+    await openPanel();
+    await saveVersion('First draft');
+    await setText('the new ferry left at dawn');
+    await compare('First draft');
+
+    expect(addedText()).toBe('new');
+    expect(removedText()).toBe('old');
+    expect(summary()).toHaveTextContent('From First draft to the current document. 1 change: 1 word added, 1 word removed');
+    expect(screen.getByText('Change 1 of 1')).toBeInTheDocument();
+    expect(compared()!.querySelector('.diff-current')).toBeTruthy();
+  });
+
+  it('moves through the changes, and stops at each end', async () => {
+    await openDoc('one two three four five six seven eight nine');
+    await openPanel();
+    await saveVersion('First draft');
+    await setText('uno two three four cinco six seven eight nueve');
+    await compare('First draft');
+
+    const next = screen.getByRole('button', { name: 'Next change' });
+    const previous = screen.getByRole('button', { name: 'Previous change' });
+    const current = () => [...compared()!.querySelectorAll('.diff-current')].map((el) => el.textContent);
+    expect(screen.getByText('Change 1 of 3')).toBeInTheDocument();
+    expect(current()).toEqual(['one', 'uno']);
+    expect(previous).toBeDisabled();
+
+    fireEvent.click(next);
+    expect(screen.getByText('Change 2 of 3')).toBeInTheDocument();
+    expect(current()).toEqual(['five', 'cinco']);
+    fireEvent.click(next);
+    expect(current()).toEqual(['nine', 'nueve']);
+    expect(next).toBeDisabled();
+
+    fireEvent.click(previous);
+    expect(screen.getByText('Change 2 of 3')).toBeInTheDocument();
+  });
+
+  it('compares two versions from older to newer, whichever was opened', async () => {
+    await openDoc('the old ferry left at dawn');
+    await openPanel();
+    await saveVersion('First draft');
+    await setText('the new ferry left at dawn');
+    await saveVersion('Second draft');
+    await setText('the third ferry left at dawn');
+
+    await compare('Second draft');
+    const picker = screen.getByRole('combobox', { name: 'Compare with' });
+    await waitFor(() => expect(within(picker).getByRole('option', { name: /First draft/ })).toBeInTheDocument());
+    const option = within(picker).getByRole('option', { name: /First draft/ }) as HTMLOptionElement;
+    fireEvent.change(picker, { target: { value: option.value } });
+
+    await waitFor(() => expect(summary()).toHaveTextContent('From First draft to Second draft'));
+    expect(removedText()).toBe('old');
+    expect(addedText()).toBe('new');
+  });
+
+  it('keeps up when the writer changes the document beside it', async () => {
+    await openDoc('the old ferry left at dawn');
+    await openPanel();
+    await saveVersion('First draft');
+    await compare('First draft');
+    expect(screen.getByText('No differences')).toBeInTheDocument();
+    expect(summary()).toHaveTextContent('The words and formatting are the same.');
+
+    await type(' today');
+    await waitFor(() => expect(addedText()).toBe(' today'), { timeout: 3000 });
+    expect(summary()).toHaveTextContent('1 change');
+    expect(screen.getByText('Change 1 of 1')).toBeInTheDocument();
+  });
+
+  it('goes between the version as it is and what changed', async () => {
+    await openDoc('the old ferry left at dawn');
+    await openPanel();
+    await saveVersion('First draft');
+    fireEvent.click(panel().getByRole('button', { name: 'Preview First draft' }));
+    await waitFor(() => expect(previewEl()).toBeTruthy());
+    expect(compared()).toBeNull();
+
+    const toggle = screen.getByRole('button', { name: 'Compare' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(summary()).toBeInTheDocument());
+    expect(previewEl()).toBeNull();
+    expect(screen.getByRole('button', { name: 'Compare' })).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    await waitFor(() => expect(previewEl()).toBeTruthy());
+    expect(compared()).toBeNull();
+  });
+
+  it('changes no counts, and leaves the document alone', async () => {
+    const id = await openDoc('the old ferry left at dawn');
+    await openPanel();
+    await saveVersion('First draft');
+    await type(' and more');
+    const before = { today: today(), content: JSON.stringify(getState().docs[id].content) };
+    await compare('First draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }));
+    await act2(() => {});
+    expect(today()).toBe(before.today);
+    expect(JSON.stringify(getState().docs[id].content)).toBe(before.content);
+    expect(mainEditor().getText()).toContain('and more');
+  });
+
+  it('can restore from the comparison', async () => {
+    await openDoc('the old ferry left at dawn');
+    await openPanel();
+    await saveVersion('First draft');
+    await type(' and more');
+    await compare('First draft');
+    fireEvent.click(screen.getByRole('button', { name: 'Restore this version' }));
+    await waitFor(() => expect(compared()).toBeNull());
+    expect(mainEditor().getText()).toBe('the old ferry left at dawn');
   });
 });

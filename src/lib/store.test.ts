@@ -192,6 +192,16 @@ describe('settings', () => {
     expect(store.getState().settings.sprintMinutes).toBe(15);
   });
 
+  it('remembers which side a side by side document opens on', async () => {
+    expect(store.getState().settings.splitSide).toBe('right');
+    store.actions.setSplitSide('left');
+    await startApp();
+    expect(store.getState().settings.splitSide).toBe('left');
+    localStorage.setItem('nanowriter:settings', JSON.stringify({ splitSide: 'middle' }));
+    await startApp();
+    expect(store.getState().settings.splitSide).toBe('right');
+  });
+
   it('remembers the side by side widths, within limits', async () => {
     expect(store.getState().settings.splitRatio).toBe(0.5);
     store.actions.setSplitRatio(0.35);

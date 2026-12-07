@@ -9,6 +9,7 @@ import { paragraph, renderAt, resetStore, today } from '../../test/helpers';
 beforeEach(async () => {
   await resetStore();
   actions.setSplitRatio(0.5);
+  actions.setSplitSide('right');
 });
 
 /** Shows where the page is, so tests can check navigation. */
@@ -183,12 +184,92 @@ describe('the Side by side menu', () => {
     expect(screen.queryByRole('button', { name: /Side by side/ })).not.toBeInTheDocument();
   });
 
+  it('opens on the left when asked, leaving the first document in use and intact', async () => {
+    const id = await actions.createDoc('Chapter 1', paragraph('one'), 1);
+    const notes = await actions.createDoc('Notes', paragraph('two words'), 2);
+    renderAt(page, `/write/${id}`);
+    await waitFor(() => expect(editors()).toHaveLength(1));
+    const first = editors()[0];
+    await act2(() => first.commands.insertContentAt(first.state.doc.content.size - 1, ' more'));
+
+    await act2(() => screen.getByRole('button', { name: /Side by side/ }).click());
+    const menu = within(screen.getByRole('menu', { name: 'Open next to this document' }));
+    expect(menu.getByRole('menuitemradio', { name: 'Right' })).toHaveAttribute('aria-checked', 'true');
+    await act2(() => menu.getByRole('menuitemradio', { name: 'Left' }).click());
+    expect(menu.getByRole('menuitemradio', { name: 'Left' })).toHaveAttribute('aria-checked', 'true');
+    expect(menu.getByRole('menuitemradio', { name: 'Right' })).toHaveAttribute('aria-checked', 'false');
+    await act2(() => menu.getByRole('menuitem', { name: 'Notes' }).click());
+
+    expect(where()).toBe(`/write/${notes}?with=${id}`);
+    await waitFor(() => expect(editors()).toHaveLength(2));
+    expect(screen.getByRole('region', { name: 'Left document' })).toHaveTextContent('two words');
+    expect(screen.getByRole('region', { name: 'Right document' })).toHaveTextContent('one more');
+    expect(editors()[1]).toBe(first); // not rebuilt, so its undo history survives
+    expect(panes()[1]).toHaveClass('active');
+    await act2(() => { first.commands.undo(); });
+    expect(first.getText()).toBe('one');
+  });
+
+  it.each(['left', 'right'] as const)('gives the cursor back to the document in use after opening on the %s, and after closing', async (side) => {
+    actions.setSplitSide(side);
+    const id = await actions.createDoc('Chapter 1', paragraph('one'), 1);
+    await actions.createDoc('Notes', paragraph('two'), 1);
+    renderAt(page, `/write/${id}`);
+    await waitFor(() => expect(editors()).toHaveLength(1));
+    const first = editors()[0];
+    await waitFor(() => expect(first.isFocused).toBe(true));
+    const menuButton = screen.getByRole('button', { name: /Side by side/ });
+    menuButton.focus();
+    await act2(() => menuButton.click());
+    const item = screen.getByRole('menuitem', { name: 'Notes' });
+    item.focus();
+    await act2(() => item.click());
+    await waitFor(() => expect(editors()).toHaveLength(2));
+    await waitFor(() => expect(first.isFocused).toBe(true));
+
+    const close = screen.getByRole('button', { name: 'Close Notes' });
+    close.focus();
+    await act2(() => close.click());
+    await waitFor(() => expect(editors()).toHaveLength(1));
+    await waitFor(() => expect(first.isFocused).toBe(true));
+  });
+
+  it("doesn't take the cursor from somewhere else in the page when a side opens", async () => {
+    const id = await actions.createDoc('Chapter 1', paragraph('one'), 1);
+    const notes = await actions.createDoc('Notes', paragraph('two'), 1);
+    const { unmount } = renderAt(page, `/write/${id}`);
+    await waitFor(() => expect(editors()).toHaveLength(1));
+    const first = editors()[0];
+    await waitFor(() => expect(first.isFocused).toBe(true));
+    const outside = document.body.appendChild(document.createElement('input'));
+    outside.focus();
+    await act2(() => screen.getByRole('button', { name: /Side by side/ }).click());
+    await act2(() => screen.getByRole('menuitem', { name: 'Notes' }).click());
+    await waitFor(() => expect(where()).toBe(`/write/${id}?with=${notes}`));
+    await waitFor(() => expect(editors()).toHaveLength(2));
+    expect(document.activeElement).toBe(outside);
+    outside.remove();
+    unmount();
+  });
+
+  it('remembers the side for next time', async () => {
+    actions.setSplitSide('left');
+    const id = await actions.createDoc('Chapter 1', paragraph('one'), 1);
+    const notes = await actions.createDoc('Notes', paragraph('two'), 1);
+    renderAt(page, `/write/${id}`);
+    await waitFor(() => expect(editors()).toHaveLength(1));
+    await act2(() => screen.getByRole('button', { name: /Side by side/ }).click());
+    await act2(() => screen.getByRole('menuitem', { name: 'Notes' }).click());
+    expect(where()).toBe(`/write/${notes}?with=${id}`);
+  });
+
   it('says so when there is nothing else to open', async () => {
     const id = await actions.createDoc('Only one', paragraph('alone'), 1);
     renderAt(page, `/write/${id}`);
     await waitFor(() => expect(editors()).toHaveLength(1));
     await act2(() => screen.getByRole('button', { name: /Side by side/ }).click());
     expect(screen.getByText('There are no other documents yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('menuitemradio')).not.toBeInTheDocument();
   });
 });
 

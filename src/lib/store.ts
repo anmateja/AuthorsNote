@@ -90,11 +90,15 @@ export interface Settings {
   storageWarningHidden: boolean;
   /** Side by side: the left document's share of the width, from SPLIT_MIN to SPLIT_MAX. */
   splitRatio: number;
+  /** Side by side: which side a newly opened document lands on. */
+  splitSide: SplitSide;
   /** Focus mode: keep the line being written in the middle of the screen. */
   typewriterMode: boolean;
   /** Word sprints: the length last used, in minutes. */
   sprintMinutes: number;
 }
+
+export type SplitSide = 'left' | 'right';
 
 export const SPLIT_MIN = 0.2;
 export const SPLIT_MAX = 0.8;
@@ -130,6 +134,7 @@ const DEFAULT_SETTINGS: Settings = {
   chatTipHidden: false,
   storageWarningHidden: false,
   splitRatio: 0.5,
+  splitSide: 'right',
   typewriterMode: false,
   sprintMinutes: DEFAULT_SPRINT_MINUTES,
 };
@@ -142,6 +147,7 @@ function loadSettings(): Settings {
     ...saved,
     customFormats: formats.map(cleanCustomFormat).filter((f): f is CustomFormat => !!f),
     splitRatio: clampSplit(saved.splitRatio),
+    splitSide: saved.splitSide === 'left' ? 'left' : 'right',
     typewriterMode: saved.typewriterMode === true,
     sprintMinutes: clampMinutes(saved.sprintMinutes),
   };
@@ -955,6 +961,10 @@ export const actions = {
 
   setSplitRatio(ratio: number) {
     updateSettings({ splitRatio: clampSplit(ratio) });
+  },
+
+  setSplitSide(side: SplitSide) {
+    updateSettings({ splitSide: side });
   },
 
   /** The writer asked to try again. Chrome and Edge decide afresh, and Firefox may ask the writer. */

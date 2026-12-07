@@ -1,5 +1,5 @@
 // Tests version history in the real desktop app: saving from the panel and the menu's
-// shortcut, the sidecar folder on disk, previewing, restoring with word counts unchanged,
+// shortcut, the sidecar folder on disk, previewing, comparing, restoring with word counts unchanged,
 // undoing a restore, history following a rename, deleting a version, focus mode, restarting,
 // the recovery points saved on closing, after a forced quit, before a large deletion and
 // before Replace all, keeping one, and Settings' figures.
@@ -106,6 +106,13 @@ try {
   const newest = panel().locator('.version-entry').first();
   check('an entry shows its words and what changed', /\+7/.test(await newest.innerText()) && /first draft of this/.test(await newest.innerText()), await newest.innerText());
 
+  // The notice floats over the page, and goes by itself.
+  const editorTop = async () => (await page.locator('.doc-body').boundingBox()).y;
+  const withNotice = await editorTop();
+  check('a notice shows over the page', await page.locator('.notice').isVisible());
+  await page.locator('.notice').waitFor({ state: 'detached', timeout: 7000 });
+  check('and goes by itself, without moving the page', await editorTop() === withNotice, `${withNotice} → ${await editorTop()}`);
+
   // Text that's in no version yet, which only a recovery point can keep.
   await page.locator('.doc-body > .paper-scroll .ProseMirror').click();
   await page.keyboard.press('Control+End');
@@ -120,9 +127,84 @@ try {
   check('the preview shows the old text', previewed.includes('first draft') && !previewed.includes('many more'), previewed);
   check('the preview is read-only', await page.locator('.version-preview .ProseMirror').getAttribute('contenteditable') === 'false');
   check('the document keeps its text beside it', (await mainText()).includes('many more'));
+  const previewBox = await page.locator('.version-preview').boundingBox();
+  const mainBox = await page.locator('.doc-body > .paper-scroll').boundingBox();
+  const panelBox = await panel().boundingBox();
+  // Scrolling the card away lines the draft up with the document, even in a very tall window.
+  const lineUp = () => page.evaluate(() => {
+    const scroller = document.querySelector('.version-preview-scroll');
+    document.querySelector('.doc-body > .paper-scroll').scrollTop = 0;
+    scroller.scrollTop = document.querySelector('.version-preview-head').offsetHeight;
+    const top = (el) => Math.round(el.getBoundingClientRect().top);
+    return [top(document.querySelector('.version-preview .ProseMirror')), top(document.querySelector('.doc-body > .paper-scroll .ProseMirror'))];
+  });
+  const pageWidths = await page.evaluate(() => [...document.querySelectorAll('.doc-body .paper')].map((el) => Math.round(el.getBoundingClientRect().width)));
+  check('the draft and the document are the same width, so their lines wrap alike', pageWidths[0] === pageWidths[1], pageWidths.join(' vs '));
+  const lined = await lineUp();
+  check('scrolling past the card lines the draft up with the document', lined[0] === lined[1], lined.join(' vs '));
+  await page.setViewportSize({ width: 1500, height: 2400 });
+  await wait(100);
+  const linedTall = await lineUp();
+  check('even in a very tall window', linedTall[0] === linedTall[1], linedTall.join(' vs '));
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await page.evaluate(() => { document.querySelector('.version-preview-scroll').scrollTop = 0; });
+  check('the preview is left of the document, with the list on the right', previewBox.x < mainBox.x && mainBox.x < panelBox.x);
   await shot('versions-preview');
   await wait(600);
   check('previewing changes no counts', await todayWords() === counted);
+
+  // ---------- comparing ----------
+  // Record whether the comparison really happens in a worker, since one that can't start falls back quietly.
+  await page.evaluate(() => {
+    window.__workers = [];
+    const Real = window.Worker;
+    window.Worker = class extends Real {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener('message', () => window.__workers.push('answered'));
+        this.addEventListener('error', (e) => window.__workers.push(`failed: ${e.message}`));
+      }
+    };
+  });
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const compared = page.locator('.version-compare-text');
+  await compared.locator('.diff-added').first().waitFor();
+  check('comparing runs in a worker', (await page.evaluate(() => window.__workers)).includes('answered'), await page.evaluate(() => window.__workers.join()));
+  check('comparing shows what was added since', (await compared.locator('.diff-added').allInnerTexts()).join('').includes('Unsaved ending'), await compared.innerText());
+  check('comparing marks the current change', await compared.locator('.diff-current').count() > 0);
+  const cardHeight = await page.evaluate(() => {
+    const scroller = document.querySelector('.version-preview-scroll');
+    const height = compareCardHeight();
+    scroller.scrollTop = height;
+    const box = scroller.getBoundingClientRect();
+    const nav = document.querySelector('.version-compare-nav').getBoundingClientRect();
+    const paper = document.querySelector('.version-preview .paper').getBoundingClientRect();
+    scroller.dataset.navVisible = String(nav.bottom <= box.bottom && nav.top >= box.top);
+    scroller.dataset.paperAtTop = String(Math.round(paper.top - box.top));
+    return height;
+    function compareCardHeight() {
+      return document.querySelector('.version-preview-head').offsetHeight + document.querySelector('.version-compare-bar').offsetHeight;
+    }
+  });
+  const scrolled = page.locator('.version-preview-scroll');
+  check('the comparison card scrolls away with the draft', await scrolled.getAttribute('data-paper-at-top') === '32', `${cardHeight}: ${await scrolled.getAttribute('data-paper-at-top')}`);
+  check('while moving between changes stays in reach', await scrolled.getAttribute('data-nav-visible') === 'true');
+  await shot('versions-compare-scrolled');
+  await page.evaluate(() => { document.querySelector('.version-preview-scroll').scrollTop = 0; });
+  const added = compared.locator('.diff-added').first();
+  check('added text is underlined, not only coloured', (await added.evaluate((el) => getComputedStyle(el).textDecorationLine)) === 'underline');
+  check('added text has a label for screen readers', (await added.evaluate((el) => getComputedStyle(el, '::before').content)).includes('added'));
+  check('the labels stay out of the text', !(await compared.innerText()).includes('end added'));
+  await shot('versions-compare');
+  const picker = page.getByRole('combobox', { name: 'Compare with' });
+  await picker.selectOption({ label: await picker.locator('option', { hasText: 'Second draft' }).innerText() });
+  await page.getByText(/From First draft to Second draft/).waitFor();
+  check('two versions compare from older to newer', !(await compared.innerText()).includes('Unsaved ending'), await compared.innerText());
+  await wait(600);
+  check('comparing changes no counts', await todayWords() === counted);
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  await page.locator('.version-preview .ProseMirror').waitFor();
+  check('turning comparing off shows the version again', (await page.locator('.version-preview .ProseMirror').innerText()).includes('first draft'));
 
   // ---------- restoring ----------
   await page.getByRole('button', { name: 'Restore this version' }).click();

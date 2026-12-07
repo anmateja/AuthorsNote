@@ -55,15 +55,19 @@ export function Write() {
       </div>
     );
   }
-  if (doc.status === 'loading') {
-    return <div className="page"><p className="muted">Opening {doc.title}…</p></div>;
-  }
-  if (doc.status === 'missing') return <MissingFile doc={doc} />;
   // The second document, if it's a different one that can be opened.
   const withId = params.get('with');
   const other = withId && withId !== id ? docs[withId] : undefined;
+  // A document still being read can join on the left of one being written in, which mustn't close that one's editor.
+  if (doc.status === 'loading' && other?.status !== 'ready') {
+    return <div className="page"><p className="muted">Opening {doc.title}…</p></div>;
+  }
+  if (doc.status === 'missing') return <MissingFile doc={doc} />;
   return <Workspace docs={other && other.status !== 'missing' ? [doc, other] : [doc]} />;
 }
+
+/** How long a notice stays up. */
+const NOTICE_MS = 5000;
 
 /** Where the active side puts the parts of the page that are shared. */
 interface Slots { top: HTMLElement | null; bottom: HTMLElement | null }
@@ -358,6 +362,17 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     if (active && editor && !editor.isDestroyed) editor.commands.focus();
   }, [focus, active, editor]);
 
+  // Opening or closing a side removes the button that was clicked, which would leave the
+  // cursor nowhere. It goes back where it was, without moving the page. If the cursor is
+  // somewhere else, such as the title, it stays there.
+  const wasSplit = useRef(split);
+  useEffect(() => {
+    if (wasSplit.current === split) return;
+    wasSplit.current = split;
+    const nowhere = !document.activeElement || document.activeElement === document.body;
+    if (active && nowhere && editor && !editor.isDestroyed) editor.commands.focus(null, { scrollIntoView: false });
+  }, [split, active, editor]);
+
   // Typewriter mode: the line being written stays at one height, and the page moves instead.
   // Typing and moving with the keys do this; clicking doesn't, so the page stays where it was put.
   useEffect(() => {
@@ -407,7 +422,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
 
   // ---------- version history ----------
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const [preview, setPreview] = useState<{ version: VersionMeta; snapshot: Snapshot } | null>(null);
+  const [preview, setPreview] = useState<{ version: VersionMeta; snapshot: Snapshot; comparing: boolean } | null>(null);
   // The save dialog, when it's open, with the versions to check its name against.
   const [namingVersion, setNamingVersion] = useState<VersionMeta[] | null>(null);
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -435,11 +450,11 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     }
   };
 
-  const previewVersion = async (version: VersionMeta) => {
+  const previewVersion = async (version: VersionMeta, comparing = false) => {
     try {
       const snapshot = await actions.readVersion(doc.id, version.id);
       if (editor) editor.schema.nodeFromJSON(snapshot.content).check();
-      setPreview({ version, snapshot });
+      setPreview({ version, snapshot, comparing });
     } catch (e) {
       setNotice(`Couldn't open that version: ${message(e)}`);
     }
@@ -491,7 +506,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
 
   useEffect(() => {
     if (!notice) return;
-    const t = window.setTimeout(() => setNotice(null), 6000);
+    const t = window.setTimeout(() => setNotice(null), NOTICE_MS);
     return () => window.clearTimeout(t);
   }, [notice]);
 
@@ -583,7 +598,8 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
           }}
         />
       )}
-      {notice && <div className="notice" role="status">{notice}</div>}
+      {/* The holder has no height, so the notice floats over the page instead of moving it down. */}
+      {notice && <div className="notice-holder"><div className="notice" role="status">{notice}</div></div>}
     </>
   );
 
@@ -650,6 +666,21 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
       )}
 
       <div className="doc-body">
+        {preview && !focus && (
+          <VersionPreview
+            key={preview.version.id}
+            version={preview.version}
+            snapshot={preview.snapshot}
+            docId={doc.id}
+            comparing={preview.comparing}
+            refresh={versionsChanged}
+            revision={doc.updatedAt}
+            getCurrent={() => editorRef.current?.state.doc.toJSON() ?? null}
+            onToggleCompare={() => setPreview({ ...preview, comparing: !preview.comparing })}
+            onRestore={() => restoreVersion(preview.version)}
+            onClose={() => setPreview(null)}
+          />
+        )}
         <div className="paper-scroll">
           <div className="paper" ref={paper}>
             <EditorContextMenu editor={editor}>
@@ -657,22 +688,14 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
             </EditorContextMenu>
           </div>
         </div>
-        {preview && !focus && (
-          <VersionPreview
-            key={preview.version.id}
-            version={preview.version}
-            snapshot={preview.snapshot}
-            onRestore={() => restoreVersion(preview.version)}
-            onClose={() => setPreview(null)}
-          />
-        )}
         {versionsOpen && !focus && (
           <VersionPanel
             docId={doc.id}
             refresh={versionsChanged}
             previewingId={preview?.version.id ?? null}
             onSaveNew={openSaveVersion}
-            onPreview={previewVersion}
+            onPreview={(version) => previewVersion(version)}
+            onCompare={(version) => previewVersion(version, true)}
             onRestore={restoreVersion}
             onClose={() => { setVersionsOpen(false); setPreview(null); }}
             onError={setNotice}
