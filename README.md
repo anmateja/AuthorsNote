@@ -77,6 +77,17 @@ What's different on the desktop:
 - Daily word counts, goals and settings are stored in the app's profile folder
   (`%APPDATA%\nano-writer`, which keeps its old name so existing data still loads), not in the documents. Use *Export data* in Settings to back them up.
 
+## Supported browsers
+
+The web version needs Chrome 111, Edge 111, Firefox 121, Safari 16.4 or newer. These are the app build's minimums, raised for Firefox because focus mode needs CSS `:has()`. Older browsers aren't supported. Only Edge has been run so far, and *Settings › Your browser* lists the same versions.
+
+Some browsers can delete your work, because the documents live in the browser's storage:
+
+- **DuckDuckGo** should work, since it uses Blink on Windows and Android and WebKit on Mac and iPhone, but it hasn't been tested. Its Fire Button clears site storage unless you [Fireproof](https://duckduckgo.com/duckduckgo-help-pages/privacy/fire-tabs) the site, and a Fire Window deletes its data on closing. DuckDuckGo can also clear data on restart if you've turned that on.
+- **Private windows** usually delete their data when they close.
+
+The desktop app keeps documents as files, so none of this applies to it.
+
 ## Backing up and moving your data
 
 *Settings → Your data* has **Export data** and **Import data**, in both versions.
@@ -166,10 +177,21 @@ Readers who turn off creator styles see each message as `Name: message (time)`.
 *Versions* in the editor's header lists the versions of a document, and *Save version* (F5 on the desktop) adds one, with an optional name and note. A name can repeat: the dialog mentions it, and each entry also shows when it was saved, its word count and change, and where the text first changed with an excerpt, so an entry can be recognised without opening it. The search box covers names and notes.
 
 - **Preview** shows a version read-only beside the document. Passages can be copied from it into the document.
-- **Restore** replaces the document's text and format with the version's, as one step that Ctrl+Z undoes. The current text is first kept as a *recovery point*, listed in its own folded section. A restore changes neither today's word count nor a running sprint, and neither does undoing or redoing it. The title stays as it is.
+- **Restore** replaces the document's text and format with the version's, as one step that Ctrl+Z undoes. The current text is first kept as a recovery point. A restore changes neither today's word count nor a running sprint, and neither does undoing or redoing it. The title stays as it is.
 - **Rename** and **Delete** apply to the versions you saved. A deleted version can't be brought back.
 
-**How they're stored.** Every version is a full, compressed copy of the document, kept apart from the document itself, so trouble storing versions never stops a document saving. On the desktop they're in a folder beside the file, such as `Chapter 1.nwd.history`, which follows the document when the app renames, moves or deletes it, and which is copied by *Save as*. If you move or copy a `.nwd` file yourself, take that folder along to keep its history. Sending someone just the `.nwd` file doesn't include your old drafts. The file and its folder share an ID, so a folder left behind by some other document of the same name is never shown, and is renamed rather than overwritten. In the browser, versions are in IndexedDB, which has far more room than localStorage. Like the documents there, they stay in that browser on that device, and clearing the site's data removes them. Deleting a document deletes its versions too.
+**Recovery points** are versions the app saves by itself, so work can be recovered even if you never saved a version, in a folded section below the saved ones. *Keep* turns one into a saved version. One is saved:
+
+- when you open a document, unless the text is already in its history, which also catches what a crash or a closed browser tab left no time to keep
+- when you've stopped changing it for 10 minutes, close it, or close the app
+- before a restore or *Replace all*
+- before one edit that removes 500 words, or 20% of the document if that's fewer, but at least 100 words
+
+Nothing is saved for text that's already in the document's history, or for an empty document with no history. Older recovery points are thinned each time one is added: all of the last 24 hours stay, up to 20, then the newest of each day until 30 days, then the newest of each week until 12 weeks, then none. Saved versions are never removed for you. *Settings › Version history* shows the space used and can clear every recovery point.
+
+If there's no room for a new version, the document's oldest recovery points are removed until it fits. If it still doesn't, you'll see a message, and the document itself keeps saving.
+
+**How they're stored.** Every version is a full, compressed copy of the document, kept apart from the document itself, so trouble storing versions never stops a document saving. On the desktop they're in a folder beside the file, such as `Chapter 1.nwd.history`, which appears the first time you open a document that has any text, and which follows the document when the app renames, moves or deletes it, and which is copied by *Save as*. If you move or copy a `.nwd` file yourself, take that folder along to keep its history. Sending someone just the `.nwd` file doesn't include your old drafts. The file and its folder share an ID, so a folder left behind by some other document of the same name is never shown, and is renamed rather than overwritten. In the browser, versions are in IndexedDB, which has far more room than localStorage. Like the documents there, they stay in that browser on that device, and clearing the site's data removes them. The app asks the browser to keep this site's data under storage pressure. Chrome and Edge decide by themselves, and new sites are often refused, while Firefox asks you. If it's refused, a warning explains the risk and offers *Try again*. It's amber, turning red once any document reaches 3,000 words, and it comes back each session unless you tick *Don't show this again*. *Settings › Your browser* shows the browser's answer, can try again, and turns the warning back on. Safari can clear a site's data after seven days of browsing without opening it, which the Versions panel mentions there. Deleting a document deletes its versions too.
 
 **For a later move to a server.** `src/lib/versionStore.ts` is the only code that touches IndexedDB or the history folders. Records have global IDs, a `schemaVersion` and an `updatedAt`, snapshots are separate from their records, and a deleted version leaves a small tombstone for 30 days. `dump()` and `load()` turn a whole history into one zip file and back, for moving it. That isn't offered as a feature for writers.
 
@@ -184,7 +206,7 @@ Readers who turn off creator styles see each message as `Name: message (time)`.
 - Undo and redo give back or take away exactly what the original edit counted. So undoing a
   deletion that hit the zero floor doesn't award free words. The logic is in `src/lib/credit.ts`.
 - Importing a file creates a new document and adds its whole word count to today.
-- Saving, previewing or restoring a version doesn't change today's total. See [Version history](#version-history).
+- Saving, previewing or restoring a version, and the app saving a recovery point, don't change today's total. See [Version history](#version-history).
 - Deleting a document does not remove the words already credited to past days.
 - Words are runs of letters and digits, so "don't" and "well-known" each count as one word.
 

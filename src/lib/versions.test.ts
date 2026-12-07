@@ -2,8 +2,8 @@ import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { JSONContent } from '@tiptap/core';
 import {
-  decodeSnapshot, describeChange, encodeSnapshot, nameInUse, searchVersions, TOMBSTONE_MS, toTombstone, VERSION_SCHEMA,
-  versionLabel, withoutExpired, wordDeltaLabel, type VersionMeta,
+  bytesLabel, decodeSnapshot, describeChange, encodeSnapshot, isLargeDeletion, nameInUse, recoveryPointsToThin,
+  searchVersions, TOMBSTONE_MS, toTombstone, VERSION_SCHEMA, versionLabel, withoutExpired, wordDeltaLabel, type VersionMeta,
 } from './versions';
 
 const p = (text: string): JSONContent => ({ type: 'paragraph', content: [{ type: 'text', text }] });
@@ -125,5 +125,78 @@ describe('word changes', () => {
     expect(wordDeltaLabel(0)).toBe('+0');
     expect(wordDeltaLabel(1204)).toBe(`+${(1204).toLocaleString()}`);
     expect(wordDeltaLabel(-30)).toBe('−30');
+  });
+});
+
+describe('a large deletion', () => {
+  it.each([
+    // words before, words after, is it large?
+    [10_000, 9_501, false], // 499 removed: under the 500 that's enough in a long document
+    [10_000, 9_500, true],
+    [2_000, 1_601, false], // 399 removed: under 20%
+    [2_000, 1_600, true],
+    [400, 301, false], // 99 removed: 20% would be 80, but it's never under 100
+    [400, 300, true],
+    [100, 1, false],
+    [100, 0, true],
+    [50, 0, false], // the whole of a short draft
+  ])('from %i to %i words: %s', (before, after, large) => {
+    expect(isLargeDeletion(before, after)).toBe(large);
+  });
+
+  it("doesn't count adding words", () => {
+    expect(isLargeDeletion(100, 900)).toBe(false);
+  });
+});
+
+describe('thinning recovery points', () => {
+  const NOW = new Date(2026, 11, 20, 12).getTime();
+  const HOUR = 60 * 60 * 1000;
+  const DAY = 24 * HOUR;
+  const point = (id: string, age: number, over: Partial<VersionMeta> = {}) =>
+    meta({ id, kind: 'recovery', createdAt: NOW - age, ...over });
+  const thinned = (...versions: VersionMeta[]) => recoveryPointsToThin(versions, NOW).map((v) => v.id).sort();
+
+  it('never includes a saved version, however old', () => {
+    expect(thinned(meta({ id: 'saved', createdAt: NOW - 1000 * DAY }))).toEqual([]);
+  });
+
+  it('keeps everything from the last day, up to 20', () => {
+    const recent = Array.from({ length: 22 }, (_, i) => point(`p${i}`, i * HOUR));
+    expect(thinned(...recent.slice(0, 20))).toEqual([]);
+    expect(thinned(...recent)).toEqual(['p20', 'p21']);
+  });
+
+  it('keeps the newest of each day until 30 days', () => {
+    expect(thinned(point('newer', 3 * DAY), point('older', 3 * DAY + HOUR), point('other day', 4 * DAY))).toEqual(['older']);
+  });
+
+  it('keeps the newest of each week until 12 weeks', () => {
+    // 7 days apart at most one per week, wherever the weeks happen to start.
+    const weekly = [40, 47, 54].map((days) => point(`w${days}`, days * DAY));
+    expect(thinned(...weekly)).toEqual([]);
+    expect(thinned(point('a', 40 * DAY), point('b', 40 * DAY + HOUR))).toEqual(['b']);
+  });
+
+  it('drops everything past 12 weeks', () => {
+    expect(thinned(point('old', 12 * 7 * DAY), point('inside', 12 * 7 * DAY - HOUR))).toEqual(['old']);
+  });
+
+  it('ignores tombstones, which have nothing left to remove', () => {
+    expect(thinned(point('gone', 1000 * DAY, { deletedAt: NOW }))).toEqual([]);
+  });
+
+  it('is settled after one pass, so repeating it removes nothing more', () => {
+    const all = Array.from({ length: 200 }, (_, i) => point(`p${i}`, i * 11 * HOUR));
+    const removed = new Set(recoveryPointsToThin(all, NOW).map((v) => v.id));
+    expect(recoveryPointsToThin(all.filter((v) => !removed.has(v.id)), NOW)).toEqual([]);
+  });
+});
+
+describe('sizes', () => {
+  it('read in the unit that fits', () => {
+    expect(bytesLabel(0)).toBe('0 B');
+    expect(bytesLabel(2048)).toBe('2 KB');
+    expect(bytesLabel(1.5 * 1024 * 1024)).toBe((1.5).toLocaleString() + ' MB');
   });
 });

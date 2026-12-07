@@ -7,6 +7,38 @@ import { renderAt, resetStore } from '../../test/helpers';
 
 beforeEach(resetStore);
 
+describe('version history', () => {
+  it('shows the space used, and has nothing to clear with no recovery points', async () => {
+    vi.spyOn(actions, 'versionHistoryUsage').mockResolvedValue({ saved: 2, recovery: 0, bytes: 2048 });
+    renderAt(<Settings />);
+    expect(await screen.findByText('2 KB: 2 saved versions and 0 recovery points.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear recovery points' })).toBeDisabled();
+  });
+
+  it('clears recovery points only after asking, then shows the new total', async () => {
+    const usage = vi.spyOn(actions, 'versionHistoryUsage').mockResolvedValue({ saved: 1, recovery: 3, bytes: 4096 });
+    const clear = vi.spyOn(actions, 'clearRecoveryPoints').mockResolvedValue();
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderAt(<Settings />);
+    await screen.findByText('4 KB: 1 saved version and 3 recovery points.');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear recovery points' }));
+    expect(confirm.mock.calls[0][0]).toContain('3 recovery points');
+    expect(clear).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    usage.mockResolvedValue({ saved: 1, recovery: 0, bytes: 1024 });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear recovery points' }));
+    expect(await screen.findByText('1 KB: 1 saved version and 0 recovery points.')).toBeInTheDocument();
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when versions are unavailable', async () => {
+    vi.spyOn(actions, 'versionHistoryUsage').mockRejectedValue(new Error('No storage here.'));
+    renderAt(<Settings />);
+    expect(await screen.findByText(/isn't available: No storage here/)).toBeInTheDocument();
+  });
+});
+
 const dataFile = (data: object) =>
   new File([JSON.stringify({ format: 'nanowriter-data', version: 1, daily: {}, goals: {}, ...data })], 'backup.json');
 

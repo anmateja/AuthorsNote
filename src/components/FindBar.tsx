@@ -5,11 +5,13 @@ import { fmtNum } from '../lib/dates';
 import { closeFind, describeReplaceAll, getFind, replaceAll, replaceCurrent, setFind, stepFind } from '../lib/findReplace';
 
 /** `opened` goes up each time the writer asks for this bar, even if it's already showing. */
-export function FindBar({ editor, opened, onClose, onNotice }: {
+export function FindBar({ editor, opened, onClose, onNotice, onBeforeReplaceAll }: {
   editor: Editor;
   opened: number;
   onClose: () => void;
   onNotice: (message: string) => void;
+  /** Runs before Replace all changes anything. */
+  onBeforeReplaceAll: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
@@ -59,6 +61,7 @@ export function FindBar({ editor, opened, onClose, onNotice }: {
   };
 
   const replaceEvery = () => {
+    onBeforeReplaceAll();
     const replaced = replaceAll(editor, replacement);
     if (replaced) onNotice(describeReplaceAll(replaced));
     findInput.current?.focus(); // the button is about to be disabled, which would drop focus

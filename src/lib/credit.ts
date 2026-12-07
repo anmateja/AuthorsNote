@@ -2,9 +2,13 @@ import { Extension, type Editor, type JSONContent } from '@tiptap/core';
 import { Selection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { closeHistory, isHistoryTransaction, redoDepth, undoDepth } from '@tiptap/pm/history';
 import { countWordsInNode } from './wordcount';
+import { isLargeDeletion } from './versions';
 
 /** Transaction meta flag: the words this transaction removes keep their daily credit. */
 export const KEEP_CREDIT_META = 'nanowriter:keepCredit';
+
+/** Transaction meta flag: this replaces the document with a saved version. */
+export const RESTORE_META = 'nanowriter:restore';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
@@ -58,9 +62,16 @@ export function restoreContent(editor: Editor, content: JSONContent) {
   const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, restored.content);
   for (const [name, value] of Object.entries(restored.attrs)) tr.setDocAttribute(name, value);
   tr.setSelection(Selection.atStart(tr.doc));
-  view.dispatch(closeHistory(tr).setMeta(KEEP_CREDIT_META, true));
+  view.dispatch(closeHistory(tr).setMeta(KEEP_CREDIT_META, true).setMeta(RESTORE_META, true));
   view.dispatch(closeHistory(view.state.tr));
 }
+
+/**
+ * Should this edit's drop in words save a recovery point of the text before it?
+ * A restore has already saved one, and undo and redo can be taken back the same way.
+ */
+export const isDeletionToKeep = (tr: Transaction, wordsBefore: number, wordsAfter: number) =>
+  isLargeDeletion(wordsBefore, wordsAfter) && !isHistoryTransaction(tr) && !tr.getMeta(RESTORE_META);
 
 /**
  * Works out how much each editor transaction changes today's word credit.

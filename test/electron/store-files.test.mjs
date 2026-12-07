@@ -324,3 +324,55 @@ describe('version history', () => {
     expect(store.getState().storageError).toContain(left);
   });
 });
+
+describe('recovery points on real files', () => {
+  const paragraphDoc = (id, text) => store.actions.saveContent(id, paragraph(text), text.split(' ').length, 0);
+  const pathOf = (id) => store.getState().docs[id].filePath;
+
+  it('makes room when the disk is full, keeping the saved versions', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    paragraphDoc(id, 'saved text');
+    await store.actions.saveVersion(id, { name: 'Saved' });
+    paragraphDoc(id, 'first point');
+    await store.actions.saveRecoveryPoint(id, 'Old point');
+    paragraphDoc(id, 'second point');
+
+    const write = window.desktop.historyWriteSnapshot;
+    let refused = false;
+    window.desktop.historyWriteSnapshot = async (...args) => {
+      if (!refused) {
+        refused = true;
+        throw new Error('ENOSPC: no space left on device');
+      }
+      return write(...args);
+    };
+    await store.actions.saveRecoveryPoint(id, 'New point');
+    expect((await store.actions.listVersions(id)).map((v) => v.name)).toEqual(['New point', 'Saved']);
+    expect(store.getState().storageError).toBeNull();
+    const removed = fs.readdirSync(historyDir(pathOf(id))).filter((f) => f.endsWith('.gz'));
+    expect(removed).toHaveLength(2);
+  });
+
+  it('keeps what the editor had at that moment, even if the document moves on before it runs', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    paragraphDoc(id, 'before replacing');
+    const saving = store.actions.saveRecoveryPoint(id, 'Before Replace all');
+    paragraphDoc(id, 'after replacing');
+    const point = await saving;
+    expect(JSON.stringify((await store.actions.readVersion(id, point.id)).content)).toContain('before replacing');
+  });
+
+  it('counts and clears across documents, wherever they are', async () => {
+    const projectId = await store.actions.createProject('Novel', '');
+    const a = await store.actions.createDoc('In a project', undefined, undefined, projectId);
+    const b = await store.actions.createDoc('Loose');
+    paragraphDoc(a, 'one');
+    paragraphDoc(b, 'two');
+    await store.actions.saveVersion(a, { name: 'Saved' });
+    await store.actions.saveRecoveryPoint(b, 'Point');
+    expect(await store.actions.versionHistoryUsage()).toMatchObject({ saved: 1, recovery: 1 });
+    await store.actions.clearRecoveryPoints();
+    expect(await store.actions.versionHistoryUsage()).toMatchObject({ saved: 1, recovery: 0 });
+    expect(fs.readdirSync(historyDir(pathOf(b))).filter((f) => f.endsWith('.gz'))).toEqual([]);
+  });
+});

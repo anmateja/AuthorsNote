@@ -1,7 +1,9 @@
 import { IDBFactory } from 'fake-indexeddb';
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createDesktopStore, createIndexedDbStore, type HistoryRef, type VersionStore } from './versionStore';
+import {
+  createDesktopStore, createIndexedDbStore, isOutOfSpace, putMakingRoom, thinRecoveryPoints, type HistoryRef, type VersionStore,
+} from './versionStore';
 import { TOMBSTONE_MS, VERSION_SCHEMA, type VersionMeta } from './versions';
 
 const meta = (id: string, over: Partial<VersionMeta> = {}): VersionMeta => ({
@@ -198,5 +200,70 @@ describe('the desktop folder', () => {
     await store.put(ref, meta('b'), bytes(2));
     expect(indexes.get(ref.filePath)).not.toContain('deletedAt');
     vi.restoreAllMocks();
+  });
+});
+
+describe('running out of space', () => {
+  const ref = { historyId: 'h1' };
+  const full = () => new DOMException('Full', 'QuotaExceededError');
+
+  it('is told apart from other failures', () => {
+    expect(isOutOfSpace(full())).toBe(true);
+    expect(isOutOfSpace(new Error("Error invoking remote method: ENOSPC: no space left on device"))).toBe(true);
+    expect(isOutOfSpace(new Error('Something else'))).toBe(false);
+    expect(isOutOfSpace(null)).toBe(false);
+  });
+
+  /** A store that refuses new versions until enough have been removed. */
+  const storeWithRoomAfter = async (removals: number, existing: VersionMeta[]) => {
+    const store = createIndexedDbStore(new IDBFactory());
+    for (const v of existing) await store.put(ref, v, bytes(1));
+    const remove = vi.spyOn(store, 'remove');
+    const put = store.put.bind(store);
+    vi.spyOn(store, 'put').mockImplementation(async (...args) => {
+      if (remove.mock.calls.length < removals) throw full();
+      return put(...args);
+    });
+    return { store, remove };
+  };
+
+  it('removes the oldest recovery points, only as many as it takes', async () => {
+    const { store } = await storeWithRoomAfter(2, [
+      meta('saved-old', { createdAt: 1 }),
+      meta('r-oldest', { kind: 'recovery', createdAt: 2 }),
+      meta('r-middle', { kind: 'recovery', createdAt: 3 }),
+      meta('r-newest', { kind: 'recovery', createdAt: 4 }),
+    ]);
+    await putMakingRoom(store, ref, meta('new', { createdAt: 5 }), bytes(9));
+    expect((await store.list(ref)).map((v) => v.id)).toEqual(['new', 'r-newest', 'saved-old']);
+  });
+
+  it('never removes a saved version, and reports the failure when only those are left', async () => {
+    const { store } = await storeWithRoomAfter(99, [meta('saved'), meta('r', { kind: 'recovery' })]);
+    await expect(putMakingRoom(store, ref, meta('new'), bytes(9))).rejects.toThrow('Full');
+    expect((await store.list(ref)).map((v) => v.id)).toEqual(['saved']);
+  });
+
+  it('removes nothing for any other failure', async () => {
+    const store = createIndexedDbStore(new IDBFactory());
+    await store.put(ref, meta('r', { kind: 'recovery' }), bytes(1));
+    vi.spyOn(store, 'put').mockRejectedValue(new Error('Something else'));
+    await expect(putMakingRoom(store, ref, meta('new'), bytes(9))).rejects.toThrow('Something else');
+    expect(await store.list(ref)).toHaveLength(1);
+  });
+});
+
+describe('thinning a store', () => {
+  it('removes the expired recovery points, leaving tombstones and saved versions', async () => {
+    const ref = { historyId: 'h1' };
+    const store = createIndexedDbStore(new IDBFactory());
+    const now = Date.now();
+    const old = now - 100 * 24 * 60 * 60 * 1000;
+    await store.put(ref, meta('old-saved', { createdAt: old }), bytes(1));
+    await store.put(ref, meta('old-point', { kind: 'recovery', createdAt: old }), bytes(2));
+    await store.put(ref, meta('new-point', { kind: 'recovery', createdAt: now }), bytes(3));
+    await thinRecoveryPoints(store, ref, now);
+    expect((await store.list(ref)).map((v) => v.id)).toEqual(['new-point', 'old-saved']);
+    await expect(store.getSnapshot(ref, 'old-point')).rejects.toThrow();
   });
 });

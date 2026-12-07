@@ -648,6 +648,7 @@ main { flex: 1; display: flex; flex-direction: column; }
 .version-change, .version-note { margin-top: 6px; color: var(--text-2); overflow-wrap: anywhere; }
 .version-note { font-style: italic; }
 .version-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+.version-safari { margin: 0; font-size: 13px; }
 .version-recovery summary { cursor: pointer; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .version-preview { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-2); border-left: 1px solid var(--border); }
 .version-preview-head {
@@ -669,3 +670,25 @@ main { flex: 1; display: flex; flex-direction: column; }
   .version-panel { flex: 0 0 auto; max-height: 45%; border-left: none; border-top: 1px solid var(--border); }
   .version-preview { border-left: none; border-top: 1px solid var(--border); }
 }
+
+/* Fixed colours, the same in both themes: the dark theme's --danger is too pale for white text this size. */
+.storage-warning {
+  position: fixed; left: 24px; bottom: 52px; z-index: 45; width: min(360px, calc(100vw - 32px));
+  padding: 12px 14px; border-radius: 10px; background: #f5b83d; color: #2e2100; font-size: 14px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .3); display: flex; flex-direction: column; gap: 8px;
+}
+.storage-warning.serious { background: #b3261e; color: #fff; }
+.storage-warning.done { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+.browser-setting .setting + .setting { margin-top: 20px; }
+.browsers { width: min(520px, 100%); }
+.browsers p { margin: 0 0 12px; }
+.browsers p:last-child { margin-bottom: 0; }
+.browsers ul { margin: 0 0 12px; padding-left: 20px; }
+.storage-warning-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.storage-warning h2 { margin: 0; font-size: 14px; font-weight: 700; }
+.storage-warning p { margin: 0; }
+.storage-warning .btn { color: inherit; border-color: currentColor; background: transparent; }
+.storage-warning-head .btn { border-color: transparent; padding: 2px; }
+.storage-warning-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.storage-warning label { display: flex; align-items: center; gap: 6px; }
+@media print { .storage-warning { display: none; } }

@@ -3,8 +3,10 @@ import { actions, newId, resolveSaveDir, useAppState } from '../lib/store';
 import { desktop, isDesktop } from '../lib/desktop';
 import { Icon } from '../components/Icon';
 import { MetricsTransfer } from '../components/MetricsTransfer';
+import { VersionHistorySetting } from '../components/VersionHistorySetting';
 import { UpdatesSetting } from '../components/UpdatesSetting';
 import { AboutSetting } from '../components/AboutSetting';
+import { BrowserSetting } from '../components/BrowserSetting';
 import { CustomFormatDialog } from '../components/CustomFormatDialog';
 import { summarize } from '../components/FormatMenu';
 import { newCustomFormat, type CustomFormat } from '../lib/docFormats';
@@ -139,6 +141,8 @@ export function Settings() {
         )}
       </section>
 
+      <VersionHistorySetting />
+
       <MetricsTransfer />
 
       {isDesktop && <UpdatesSetting />}
@@ -159,6 +163,7 @@ export function Settings() {
         </div>
       </section>
 
+      {!isDesktop && <BrowserSetting />}
       <AboutSetting />
     </div>
   );

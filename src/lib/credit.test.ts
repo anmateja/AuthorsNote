@@ -1,7 +1,7 @@
 import { Editor } from '@tiptap/core';
 import { closeHistory } from '@tiptap/pm/history';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CreditTracker, KeepCreditDelete, restoreContent } from './credit';
+import { CreditTracker, isDeletionToKeep, KeepCreditDelete, restoreContent } from './credit';
 import { baseExtensions } from './extensions';
 
 /** A real editor wired to a CreditTracker the way the Write page does it. */
@@ -256,5 +256,48 @@ describe('restoring a saved version', () => {
     expect(() => restoreContent(t.editor, { type: 'doc', content: [{ type: 'mystery' }] })).toThrow();
     expect(t.editor.getText()).toBe('safe');
     expect(t.today).toBe(0);
+  });
+});
+
+describe('which edits keep the text from before them', () => {
+  const words = (n: number) => Array.from({ length: n }, () => 'word').join(' ');
+  /** The first edit that does what `act` does, and whether it counts. */
+  function check(t: ReturnType<typeof setup>, act: () => void) {
+    const before = t.words();
+    let kept: boolean | null = null;
+    const listen = ({ transaction }: { transaction: Parameters<typeof isDeletionToKeep>[0] }) => {
+      if (transaction.docChanged && kept === null) kept = isDeletionToKeep(transaction, before, t.words());
+    };
+    t.editor.on('transaction', listen);
+    act();
+    t.editor.off('transaction', listen);
+    return kept;
+  }
+
+  it('includes a large deletion, with or without its word credit', () => {
+    const t = setup(0, `<p>${words(600)}</p>`);
+    t.editor.commands.selectAll();
+    expect(check(t, () => t.backspace())).toBe(true);
+
+    const u = setup(0, `<p>${words(600)}</p>`);
+    u.editor.commands.selectAll();
+    expect(check(u, () => u.keepCreditDelete())).toBe(true);
+  });
+
+  it('leaves out a small deletion', () => {
+    const t = setup(0, `<p>${words(50)}</p>`);
+    t.editor.commands.selectAll();
+    expect(check(t, () => t.backspace())).toBe(false);
+  });
+
+  it('leaves out undoing a large addition', () => {
+    const t = setup(0, '<p>start</p>');
+    t.type(` ${words(600)}`);
+    expect(check(t, () => t.undo())).toBe(false);
+  });
+
+  it('leaves out a restore', () => {
+    const t = setup(0, `<p>${words(600)}</p>`);
+    expect(check(t, () => restoreContent(t.editor, { type: 'doc', content: [{ type: 'paragraph' }] }))).toBe(false);
   });
 });

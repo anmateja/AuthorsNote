@@ -1,7 +1,9 @@
 // Tests version history in the real desktop app: saving from the panel and the menu's
 // shortcut, the sidecar folder on disk, previewing, restoring with word counts unchanged,
-// undoing a restore, history following a rename, deleting a version, focus mode and
-// restarting. Pass a folder as the third argument to keep screenshots there.
+// undoing a restore, history following a rename, deleting a version, focus mode, restarting,
+// the recovery points saved on closing, after a forced quit, before a large deletion and
+// before Replace all, keeping one, and Settings' figures.
+// Pass a folder as the third argument to keep screenshots there.
 import { _electron as electron } from 'playwright-core';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -130,7 +132,7 @@ try {
   await wait(700);
   check("restoring doesn't change today's words", await todayWords() === counted, `${counted} → ${await todayWords()}`);
   check('the file holds the restored text', fs.readFileSync(file, 'utf8').includes('first draft') && !fs.readFileSync(file, 'utf8').includes('many more'));
-  check('the replaced text was kept as a recovery point', await panel().getByText('Recovery points (1)').isVisible());
+  check('the replaced text was kept as a recovery point', await panel().getByText('Before restoring "First draft"').count() === 1);
 
   await page.keyboard.press('Control+z');
   await wait(700);
@@ -155,7 +157,7 @@ try {
   await panel().getByRole('button', { name: 'Close versions' }).click();
   await page.getByRole('button', { name: /Versions/ }).click();
   await panel().getByText('First draft', { exact: true }).waitFor();
-  check('the versions are still listed after a rename', await panel().locator('.version-entry').count() === 3);
+  check('the versions are still listed after a rename', await panel().getByText('Second draft', { exact: true }).count() === 1);
 
   // ---------- deleting ----------
   await panel().getByRole('button', { name: 'Delete Second draft' }).click();
@@ -180,6 +182,102 @@ try {
   await panel().getByRole('button', { name: 'Preview First draft' }).click();
   await page.locator('.version-preview .ProseMirror').waitFor();
   check('old snapshots still open after a restart', (await page.locator('.version-preview .ProseMirror').innerText()).includes('first draft'));
+  await page.getByRole('button', { name: 'Close preview' }).click();
+
+  // ---------- recovery points ----------
+  const recoveryNames = async () => {
+    const file = path.join(folder, 'Renamed.nwd.history', 'index.json');
+    const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return index.versions.filter((v) => v.kind === 'recovery' && !v.deletedAt).map((v) => v.name);
+  };
+  const editorEl = () => page.locator('.doc-body > .paper-scroll .ProseMirror');
+  const appendText = async (text) => {
+    await editorEl().click();
+    await wait(300); // the click replaces any selection a moment later, and typing sooner would overwrite it
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(text);
+    await wait(600);
+  };
+  const countOf = (names, name) => names.filter((n) => n === name).length;
+
+  // Closing the window keeps what changed.
+  await appendText(' Written before closing.');
+  const beforeClosing = countOf(await recoveryNames(), 'When you closed this document');
+  await app.close();
+  check('closing the app keeps what changed', countOf(await recoveryNames(), 'When you closed this document') === beforeClosing + 1);
+
+  ({ app, page } = await launch());
+  await page.getByRole('link', { name: 'Write', exact: true }).click();
+  await page.waitForSelector('.ProseMirror');
+  await wait(600);
+  const afterReopening = await recoveryNames();
+  check('reopening unchanged adds no recovery point', countOf(afterReopening, 'When you opened this document') === 0, afterReopening.join(' | '));
+
+  // A forced quit gives the app no chance to do anything, and the next start picks up the text.
+  await appendText(' Written before the crash.');
+  const closedBeforeCrash = countOf(await recoveryNames(), 'When you closed this document');
+  // The main process's own ID: closing or signalling Playwright's handle can still let the app close normally.
+  process.kill(await app.evaluate(() => process.pid), 'SIGKILL');
+  await app.close().catch(() => {});
+  await wait(1500);
+  check('a forced quit leaves the text in the file', fs.readFileSync(path.join(folder, 'Renamed.nwd'), 'utf8').includes('before the crash'));
+  check('a forced quit gave the app no time to save a recovery point', countOf(await recoveryNames(), 'When you closed this document') === closedBeforeCrash);
+  ({ app, page } = await launch());
+  await page.getByRole('link', { name: 'Write', exact: true }).click();
+  await page.waitForSelector('.ProseMirror');
+  await wait(600);
+  check('reopening after a forced quit saves a recovery point', countOf(await recoveryNames(), 'When you opened this document') === 1, (await recoveryNames()).join(' | '));
+
+  await page.getByRole('button', { name: /Versions/ }).click();
+  await panel().waitFor();
+  await page.locator('summary', { hasText: 'Recovery points' }).click();
+  await panel().getByRole('button', { name: 'Preview When you opened this document' }).click();
+  await page.locator('.version-preview .ProseMirror').waitFor();
+  check('that recovery point holds the text from before the crash', (await page.locator('.version-preview .ProseMirror').innerText()).includes('before the crash'));
+  await shot('versions-recovery');
+  await page.getByRole('button', { name: 'Close preview' }).click();
+
+  // Keeping one moves it to the saved versions.
+  await panel().getByRole('button', { name: 'Keep When you opened this document' }).click();
+  const keepDialog = page.getByRole('dialog', { name: 'Keep this recovery point' });
+  await keepDialog.getByLabel('Name').fill('Rescued draft');
+  await keepDialog.getByRole('button', { name: 'Keep' }).click();
+  await panel().getByRole('list', { name: 'Saved versions' }).getByText('Rescued draft').waitFor();
+  check('keeping a recovery point makes it a saved version', countOf(await recoveryNames(), 'When you opened this document') === 0);
+
+  // A large deletion keeps the text from before the edit.
+  await editorEl().click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(` ${Array.from({ length: 150 }, () => 'filler').join(' ')}`);
+  await wait(600);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  await wait(800);
+  const names = await recoveryNames();
+  check('a large deletion saves a recovery point', countOf(names, 'Before a large deletion') === 1, names.join(' | '));
+  await page.keyboard.press('Control+z');
+  await wait(600);
+  check('undoing a large deletion saves none', countOf(await recoveryNames(), 'Before a large deletion') === 1);
+
+  // Replace all keeps the text from before it. New text, or the point above already holds it.
+  await appendText(' One more line.');
+  await page.keyboard.press('Control+f');
+  await page.getByLabel('Find', { exact: true }).fill('filler');
+  await page.getByLabel('Replace with').fill('stuffing');
+  await page.getByRole('button', { name: 'Replace all' }).click();
+  await wait(600);
+  check('Replace all saves a recovery point', countOf(await recoveryNames(), 'Before Replace all') === 1, (await recoveryNames()).join(' | '));
+  await page.getByRole('button', { name: 'Close find' }).click();
+
+  // Settings adds it all up, and clears only the recovery points.
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const usage = page.getByText(/\d+ saved versions? and \d+ recovery points?\./);
+  await usage.waitFor();
+  check('Settings shows the space used', /^[\d.,]+ (B|KB|MB):/.test(await usage.innerText()), await usage.innerText());
+  await page.getByRole('button', { name: 'Clear recovery points' }).click();
+  await page.getByText(/ and 0 recovery points\./).waitFor();
+  check('clearing removes the recovery points', (await recoveryNames()).length === 0);
+  check('clearing leaves the saved versions', /[1-9]\d* saved version/.test(await usage.innerText()), await usage.innerText());
 } catch (e) {
   check('the run finished', false, e.message);
 } finally {
