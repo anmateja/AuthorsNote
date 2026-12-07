@@ -158,13 +158,6 @@ function CompareView({ docId, version, snapshot, refresh, revision, getCurrent }
             ))}
           </select>
         </label>
-        <div className="version-compare-nav">
-          <button className="btn" disabled={position <= 1} onClick={() => moveTo(position - 1, true)}>Previous change</button>
-          <span className="version-compare-position" role="status">
-            {!comparison ? (failed ? '' : 'Comparing…') : changes ? `Change ${fmtNum(position)} of ${fmtNum(changes)}` : 'No differences'}
-          </span>
-          <button className="btn" disabled={position >= changes} onClick={() => moveTo(position + 1, true)}>Next change</button>
-        </div>
         {failed ? (
           <p className="version-compare-summary" role="alert">Couldn't compare these: {failed}</p>
         ) : comparison && labels && (
@@ -174,6 +167,14 @@ function CompareView({ docId, version, snapshot, refresh, revision, getCurrent }
             {' '}<span className="diff-key"><span className="diff-removed">Removed</span> <span className="diff-added">Added</span></span>
           </p>
         )}
+      </div>
+      {/* It floats over the pane, so moving between changes still works once the card has scrolled away. */}
+      <div className="version-compare-nav">
+        <button className="btn" disabled={position <= 1} onClick={() => moveTo(position - 1, true)}>Previous change</button>
+        <span className="version-compare-position" role="status">
+          {!comparison ? (failed ? '' : 'Comparing…') : changes ? `Change ${fmtNum(position)} of ${fmtNum(changes)}` : 'No differences'}
+        </span>
+        <button className="btn" disabled={position >= changes} onClick={() => moveTo(position + 1, true)}>Next change</button>
       </div>
       <div className="paper-scroll">
         <div className="paper">
@@ -207,23 +208,26 @@ export function VersionPreview({ docId, version, snapshot, comparing, refresh, r
 }) {
   return (
     <section className="version-preview" aria-label="Version preview">
-      <div className="version-preview-head">
-        <span className="version-preview-title">Read-only: <strong>{versionLabel(version)}</strong></span>
-        <div className="version-preview-actions">
-          <button className="btn" aria-pressed={comparing} onClick={onToggleCompare}>Compare</button>
-          <button className="btn" onClick={onRestore}>Restore this version</button>
-          <button className="btn ghost" title="Close preview" aria-label="Close preview" onClick={onClose}><Icon name="close" /></button>
-        </div>
-      </div>
-      {comparing ? (
-        <CompareView docId={docId} version={version} snapshot={snapshot} refresh={refresh} revision={revision} getCurrent={getCurrent} />
-      ) : (
-        <div className="paper-scroll">
-          <div className="paper">
-            <ReadView version={version} snapshot={snapshot} />
+      {/* The controls scroll with the draft, so it can be lined up with the document beside it. */}
+      <div className="version-preview-scroll">
+        <div className="version-preview-head">
+          <span className="version-preview-title">Read-only: <strong>{versionLabel(version)}</strong></span>
+          <div className="version-preview-actions">
+            <button className="btn" aria-pressed={comparing} onClick={onToggleCompare}>Compare</button>
+            <button className="btn" onClick={onRestore}>Restore this version</button>
+            <button className="btn ghost" title="Close preview" aria-label="Close preview" onClick={onClose}><Icon name="close" /></button>
           </div>
         </div>
-      )}
+        {comparing ? (
+          <CompareView docId={docId} version={version} snapshot={snapshot} refresh={refresh} revision={revision} getCurrent={getCurrent} />
+        ) : (
+          <div className="paper-scroll">
+            <div className="paper">
+              <ReadView version={version} snapshot={snapshot} />
+            </div>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

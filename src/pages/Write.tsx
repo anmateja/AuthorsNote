@@ -66,6 +66,9 @@ export function Write() {
   return <Workspace docs={other && other.status !== 'missing' ? [doc, other] : [doc]} />;
 }
 
+/** How long a notice stays up. */
+const NOTICE_MS = 5000;
+
 /** Where the active side puts the parts of the page that are shared. */
 interface Slots { top: HTMLElement | null; bottom: HTMLElement | null }
 
@@ -503,7 +506,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
 
   useEffect(() => {
     if (!notice) return;
-    const t = window.setTimeout(() => setNotice(null), 6000);
+    const t = window.setTimeout(() => setNotice(null), NOTICE_MS);
     return () => window.clearTimeout(t);
   }, [notice]);
 
@@ -595,7 +598,8 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
           }}
         />
       )}
-      {notice && <div className="notice" role="status">{notice}</div>}
+      {/* The holder has no height, so the notice floats over the page instead of moving it down. */}
+      {notice && <div className="notice-holder"><div className="notice" role="status">{notice}</div></div>}
     </>
   );
 

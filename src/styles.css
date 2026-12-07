@@ -361,7 +361,12 @@ main { flex: 1; display: flex; flex-direction: column; }
 .find-match { background: rgba(169, 73, 214, 0.25); border-radius: 2px; }
 .find-current { background: var(--accent); color: #fff; }
 
-.notice { margin: 12px auto 0; padding: 8px 14px; border-radius: 8px; background: var(--hover); color: var(--text); font-size: 14px; }
+.notice-holder { position: relative; height: 0; z-index: 25; }
+.notice {
+  position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(640px, 90vw); padding: 8px 14px;
+  border: 1px solid var(--accent); border-radius: 8px; background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--text); font-size: 14px; box-shadow: var(--shadow); pointer-events: none;
+}
 
 .paper-scroll { flex: 1; overflow: auto; padding: 32px 16px 64px; }
 .paper {
@@ -655,7 +660,17 @@ main { flex: 1; display: flex; flex-direction: column; }
 .version-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
 .version-safari { margin: 0; font-size: 13px; }
 .version-recovery summary { cursor: pointer; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
-.version-preview { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-2); border-right: 1px solid var(--border); }
+/* The line down its side is a shadow, as a border would take a pixel from the draft's width. */
+.version-preview { position: relative; flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--surface-2); box-shadow: 1px 0 0 var(--border); }
+/* Two exactly equal columns. In a flex row the document's padding would make its pane wider, and its lines wrap differently. */
+@media (min-width: 901px) {
+  .doc-body:has(> .version-preview) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); }
+  .doc-body:has(> .version-preview) > .version-panel { width: 340px; }
+  .write-page.split .doc-body:has(> .version-preview) > .version-panel { width: 280px; }
+}
+.version-preview-scroll { flex: 1; min-height: 0; overflow: auto; }
+/* At least the pane's full height, so the card can always scroll out of the way. */
+.version-preview-scroll .paper-scroll { overflow: visible; min-height: 100%; }
 .version-preview-head {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 8px 16px;
   background: var(--surface); border-bottom: 1px solid var(--border);
@@ -668,7 +683,10 @@ main { flex: 1; display: flex; flex-direction: column; }
   background: var(--surface); border-bottom: 1px solid var(--border); font-size: 14px;
 }
 .version-compare-with select { max-width: 280px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--paper); color: var(--text); }
-.version-compare-nav { display: flex; align-items: center; gap: 8px; }
+.version-compare-nav {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px;
+  width: max-content; max-width: calc(100% - 24px); padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); font-size: 14px;
+}
 .version-compare-position { min-width: 110px; text-align: center; }
 .version-compare-summary { flex-basis: 100%; margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
 .diff-key { white-space: nowrap; }
@@ -705,7 +723,7 @@ main { flex: 1; display: flex; flex-direction: column; }
   .doc-body { flex-direction: column; }
   .version-panel { flex: 0 0 auto; max-height: 45%; border-left: none; border-top: 1px solid var(--border); }
   /* Stacked on a narrow screen, the document stays on top, where the writer is working. */
-  .version-preview { order: 1; border-right: none; border-top: 1px solid var(--border); }
+  .version-preview { order: 1; box-shadow: none; border-top: 1px solid var(--border); }
   .version-panel { order: 2; }
 }
 

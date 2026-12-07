@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
-import { Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Write } from './Write';
 import { actions, getState } from '../lib/store';
@@ -327,6 +327,21 @@ describe('managing versions', () => {
       };
     });
     expect(remaining).toBe(0);
+  });
+});
+
+describe('notices', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('stay for 5 seconds, then go', async () => {
+    const id = await actions.createDoc('Chapter', paragraph('one'), 1);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    render(<MemoryRouter initialEntries={[{ pathname: `/write/${id}`, state: { notice: 'Imported it.' } }]}>{page}</MemoryRouter>);
+    expect(screen.getByText('Imported it.')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(4900); });
+    expect(screen.getByText('Imported it.')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(screen.queryByText('Imported it.')).toBeNull();
   });
 });
 
