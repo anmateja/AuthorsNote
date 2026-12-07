@@ -43,7 +43,7 @@ const pointText = async (id: string, versionId: string) => JSON.stringify((await
 const type = async (text: string) => {
   await act2(() => editor().commands.insertContentAt(editor().state.doc.content.size - 1, text));
 };
-const settle = () => waitFor(() => expect(screen.queryByText('Saving…')).toBeNull(), { timeout: 2000 });
+const settle = () => waitFor(() => expect(screen.queryByText('Saving…')).toBeNull());
 
 /** Deletes the document's whole text, in one edit. */
 const deleteEverything = () => act2(() => {
