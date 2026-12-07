@@ -49,9 +49,9 @@ const withoutDefaults = (key: string, value: unknown) => {
   if (key === 'attrs' && Object.values(value as object).every((v) => v === null)) return undefined;
   return value;
 };
-const sameJSON = (a: unknown, b: unknown) => JSON.stringify(a, withoutDefaults) === JSON.stringify(b, withoutDefaults);
+export const sameJSON = (a: unknown, b: unknown) => JSON.stringify(a, withoutDefaults) === JSON.stringify(b, withoutDefaults);
 
-function nodeText(node: JSONContent): string {
+export function nodeText(node: JSONContent): string {
   if (node.type === 'text') return node.text ?? '';
   if (node.type === 'hardBreak') return '\n';
   const children = node.content ?? [];

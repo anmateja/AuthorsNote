@@ -262,6 +262,7 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 - `src/lib/wordcount.ts`: word counting
 - `src/lib/versions.ts`: version history's records, snapshots and how an entry describes itself
 - `src/lib/versionStore.ts`: where versions are kept (IndexedDB, or a folder beside the document)
+- `src/lib/align.ts`: matches the passages of two drafts for composing, including rewrites, joins, splits and moves, and builds the result of the writer's choices
 - `src/lib/compare.ts`: pairs up the blocks of two versions and compares their words, into one document marked with what differs (run in `src/lib/compare.worker.ts`, drawn by `src/lib/compareView.ts`)
 - `src/lib/exporters.ts` / `src/lib/importers.ts`: file conversion
 - `src/lib/extensions.ts`: TipTap editor extensions shared by the editor, import and export

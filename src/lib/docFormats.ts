@@ -3,6 +3,7 @@ import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
 import { FONTS } from './fonts';
+import { isBreak } from './sceneBreak';
 
 /**
  * Document formats. Each one tidies the paragraphs (fake indents, blank lines)
@@ -208,10 +209,6 @@ export function paragraphLayout(format: FormatSpec | BuiltInFormat | null, parag
     spaceBeforePt: previous?.type === 'paragraph' ? layout.spaceBetweenPt : 0,
   };
 }
-
-/** The start of the document, a heading, or a scene break: a divider or a centred line like "#". */
-const isBreak = (block?: JSONContent) => !block || block.type === 'heading' || block.type === 'horizontalRule'
-  || (block.type === 'paragraph' && block.attrs?.textAlign === 'center');
 
 // ---------- tidying the paragraphs ----------
 
