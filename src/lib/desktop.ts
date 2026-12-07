@@ -95,10 +95,12 @@ interface DocFile {
   updatedAt: number;
   /** Ties the file to its history folder. Added when its first version is saved. */
   historyId?: string;
+  /** The line that marks a scene break in this document, for composing. */
+  sceneMarker?: string;
 }
 
 export function serializeDoc(doc: {
-  title: string; content: JSONContent; wordCount: number; createdAt: number; updatedAt: number; historyId?: string;
+  title: string; content: JSONContent; wordCount: number; createdAt: number; updatedAt: number; historyId?: string; sceneMarker?: string;
 }): string {
   const file: DocFile = {
     format: 'nanowriter',
@@ -109,6 +111,7 @@ export function serializeDoc(doc: {
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
     historyId: doc.historyId,
+    sceneMarker: doc.sceneMarker,
   };
   return JSON.stringify(file);
 }
@@ -125,6 +128,7 @@ export function parseDoc(text: string): Omit<DocFile, 'format' | 'version'> {
     createdAt: data.createdAt ?? Date.now(),
     updatedAt: data.updatedAt ?? Date.now(),
     historyId: typeof data.historyId === 'string' ? data.historyId : undefined,
+    sceneMarker: typeof data.sceneMarker === 'string' ? data.sceneMarker : undefined,
   };
 }
 

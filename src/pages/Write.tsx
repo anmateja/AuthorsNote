@@ -23,6 +23,7 @@ import { sprintActions } from '../lib/sprint';
 import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
 import { countWords, countWordsInNode } from '../lib/wordcount';
+import { takeFromCompose } from '../lib/compose';
 import { CreditTracker, isDeletionToKeep, KeepCreditDelete, restoreContent } from '../lib/credit';
 import { FindReplace, getFind, setFind } from '../lib/findReplace';
 import { actions, getState, goalFor, registerFlusher, useAppState, type WritingDoc } from '../lib/store';
@@ -494,6 +495,47 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     }
   };
 
+  /**
+   * Applies a finished composition the way a restore is applied: one undoable step that
+   * earns no credit. A saved version on each side of it means the writer can always find
+   * both. If it fails before the step, the document is unchanged and the composition stays.
+   */
+  const applyComposed = async (e: Editor, content: JSONContent) => {
+    e.setEditable(false, false);
+    try {
+      saveNow();
+      e.schema.nodeFromJSON(content).check();
+      await actions.saveVersion(doc.id, { name: 'Before composing' });
+      if (e.isDestroyed) return;
+      restoreContent(e, content);
+      changedSincePoint.current = false;
+      window.clearTimeout(idleTimer.current);
+      saveNow();
+      setVersionsChanged((n) => n + 1);
+      await actions.endCompose(doc.id).catch(() => {});
+      try {
+        await actions.saveVersion(doc.id, { name: 'After composing' });
+        setVersionsChanged((n) => n + 1);
+        setNotice("Your new draft is ready. Press Ctrl+Z to undo. Today's word count hasn't changed. Read it through, and use Find and replace for any names that changed.");
+      } catch (err) {
+        setNotice(`Your new draft is ready, but the version "After composing" couldn't be saved. ${message(err)}`);
+      }
+    } catch (err) {
+      setNotice(`Couldn't apply your new draft, so your document hasn't changed. Your choices are still saved. ${message(err)}`);
+    } finally {
+      if (!e.isDestroyed) {
+        e.setEditable(true, false);
+        e.commands.focus();
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!editor) return;
+    const composed = takeFromCompose(doc.id);
+    if (composed) void applyComposed(editor, composed);
+  }, [editor]);
+
   const saveAs = async () => {
     flush();
     try {
@@ -694,6 +736,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
             refresh={versionsChanged}
             previewingId={preview?.version.id ?? null}
             onSaveNew={openSaveVersion}
+            onCompose={() => { saveNow(); navigate(`/compose/${doc.id}`); }}
             onPreview={(version) => previewVersion(version)}
             onCompare={(version) => previewVersion(version, true)}
             onRestore={restoreVersion}

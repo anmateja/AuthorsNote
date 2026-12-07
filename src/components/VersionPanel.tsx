@@ -55,11 +55,12 @@ function Entry({ version, previewing, onPreview, onCompare, onRestore, onKeep, o
  * The list of a document's versions: the ones the writer saved, with the ones
  * the app saved folded away below. `refresh` goes up when a version has been added.
  */
-export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPreview, onCompare, onRestore, onClose, onError }: {
+export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onCompose, onPreview, onCompare, onRestore, onClose, onError }: {
   docId: string;
   refresh: number;
   previewingId: string | null;
   onSaveNew: () => void;
+  onCompose: () => void;
   onPreview: (version: VersionMeta) => void;
   onCompare: (version: VersionMeta) => void;
   onRestore: (version: VersionMeta) => void;
@@ -72,6 +73,13 @@ export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPrevie
   const [editing, setEditing] = useState<VersionMeta | null>(null);
   const [keeping, setKeeping] = useState<VersionMeta | null>(null);
   const [changes, setChanges] = useState(0);
+  const [composing, setComposing] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    actions.hasCompose(docId).then((has) => { if (!stale) setComposing(has); }, () => {});
+    return () => { stale = true; };
+  }, [docId]);
 
   useEffect(() => {
     let stale = false;
@@ -100,6 +108,7 @@ export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onPrevie
         <button className="btn ghost" title="Close versions" aria-label="Close versions" onClick={onClose}><Icon name="close" /></button>
       </div>
       <button className="btn primary" onClick={onSaveNew}>Save version…</button>
+      <button className="btn" onClick={onCompose}>{composing ? 'Continue composing…' : 'Compose a new draft…'}</button>
       {!isDesktop && isSafari() && (
         <p className="muted version-safari">
           Safari can clear a site's data, including your documents and versions, if you browse for seven days

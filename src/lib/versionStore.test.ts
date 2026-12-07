@@ -49,6 +49,27 @@ describe.each(adapters)('versions in %s', (_name, make, ref) => {
     expect(await store.list(ref)).toEqual([]);
   });
 
+  it('hold an unfinished composition apart from the versions', async () => {
+    expect(await store.readCompose(ref, 'work')).toBeNull();
+    await store.writeCompose(ref, 'sources', bytes(1, 2));
+    await store.writeCompose(ref, 'work', bytes(3));
+    await store.writeCompose(ref, 'work', bytes(4));
+    expect(Array.from((await store.readCompose(ref, 'sources'))!)).toEqual([1, 2]);
+    expect(Array.from((await store.readCompose(ref, 'work'))!)).toEqual([4]);
+    expect(await store.list(ref)).toEqual([]);
+    await store.removeCompose(ref);
+    expect(await store.readCompose(ref, 'sources')).toBeNull();
+    expect(await store.readCompose(ref, 'work')).toBeNull();
+  });
+
+  it('keep an unfinished composition through thinning', async () => {
+    await store.writeCompose(ref, 'work', bytes(3));
+    await store.put(ref, meta('old', { kind: 'recovery', createdAt: 1 }), bytes(1));
+    await thinRecoveryPoints(store, ref, TOMBSTONE_MS * 100);
+    expect(await store.list(ref)).toEqual([]);
+    expect(Array.from((await store.readCompose(ref, 'work'))!)).toEqual([3]);
+  });
+
   it('are listed newest first, and their snapshots come back', async () => {
     await store.put(ref, meta('old', { createdAt: 1 }), bytes(1));
     await store.put(ref, meta('new', { createdAt: 2 }), bytes(2));

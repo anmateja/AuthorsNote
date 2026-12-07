@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { NavLink, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { Home } from './pages/Home';
 import { Metrics } from './pages/Metrics';
@@ -11,6 +11,9 @@ import { StorageWarning } from './components/StorageWarning';
 import { UpdateBanner } from './components/UpdateBanner';
 import { desktop } from './lib/desktop';
 import { useDocCommands } from './lib/useDocCommands';
+
+// Only opened now and then, and it brings the matching code, so it isn't part of starting up.
+const Compose = lazy(() => import('./pages/Compose').then((page) => ({ default: page.Compose })));
 
 /** Desktop: File/View menu commands that aren't about the open document, plus "Open with". */
 function useDesktopIntegration() {
@@ -83,6 +86,7 @@ export default function App() {
         <Route path="projects/:id" element={<Project />} />
         <Route path="settings" element={<Settings />} />
         <Route path="write/:id" element={<Write />} />
+        <Route path="compose/:id" element={<Suspense fallback={<div className="page"><p className="muted">Loading…</p></div>}><Compose /></Suspense>} />
         <Route path="*" element={<Home />} />
       </Route>
     </Routes>
