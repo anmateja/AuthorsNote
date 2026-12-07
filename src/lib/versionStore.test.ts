@@ -2,8 +2,9 @@ import { IDBFactory } from 'fake-indexeddb';
 import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  createDesktopStore, createIndexedDbStore, isOutOfSpace, putMakingRoom, thinRecoveryPoints, type HistoryRef, type VersionStore,
+  createDesktopStore, createIndexedDbStore, isOutOfSpace, putMakingRoom, thinRecoveryPoints, type HistoryRef, type ProjectRef, type VersionStore,
 } from './versionStore';
+import type { ProjectVersion } from './projectVersions';
 import { TOMBSTONE_MS, VERSION_SCHEMA, type VersionMeta } from './versions';
 
 const meta = (id: string, over: Partial<VersionMeta> = {}): VersionMeta => ({
@@ -30,6 +31,12 @@ function fakeSidecar() {
       historyWriteSnapshot: async (f: string, id: string, b: Uint8Array) => { snapshots.set(`${f}/${id}`, b); },
       historyDeleteSnapshot: async (f: string, id: string) => { snapshots.delete(`${f}/${id}`); },
       historySetAside: vi.fn(async (f: string) => { indexes.delete(f); }),
+      projectHistoryReadIndex: async (d: string) => indexes.get(`project:${d}`) ?? null,
+      projectHistoryWriteIndex: async (d: string, data: string) => { indexes.set(`project:${d}`, data); },
+      projectHistoryReadCopy: async (d: string, id: string) => snapshots.get(`project:${d}/${id}`) ?? null,
+      projectHistoryWriteCopy: async (d: string, id: string, b: Uint8Array) => { snapshots.set(`project:${d}/${id}`, b); },
+      projectHistoryDeleteCopy: async (d: string, id: string) => { snapshots.delete(`project:${d}/${id}`); },
+      projectHistorySetAside: vi.fn(async (d: string) => { indexes.delete(`project:${d}`); }),
     },
   };
 }
@@ -176,6 +183,124 @@ describe('IndexedDB', () => {
     const unstorable = meta('b', { note: (() => {}) as unknown as string }); // can't be stored, so the write fails
     await expect(store.put(ref, unstorable, bytes(2))).rejects.toThrow();
     expect((await store.list(ref)).map((v) => v.id)).toEqual(['a']);
+  });
+});
+
+const projectVersion = (id: string, over: Partial<ProjectVersion> = {}): ProjectVersion => ({
+  schemaVersion: VERSION_SCHEMA, id, projectId: 'p1', name: id, note: '', skipped: [],
+  entries: [{ historyId: 'h1', versionId: 'v1', title: 'T', wordCount: 3 }], createdAt: 1000, updatedAt: 1000, ...over,
+});
+
+// Both places follow the same rules here too.
+const projectAdapters: [string, () => VersionStore, ProjectRef][] = [
+  ['IndexedDB', () => createIndexedDbStore(new IDBFactory()), { projectId: 'p1' }],
+  ['the project folder', () => createDesktopStore(fakeSidecar().api), { projectId: 'p1', dirPath: 'C:\\docs\\Novel' }],
+];
+
+describe.each(projectAdapters)('project versions in %s', (_name, make, ref) => {
+  let store: VersionStore;
+  beforeEach(() => { store = make(); });
+
+  it('start empty', async () => {
+    expect(await store.listProjectVersions(ref)).toEqual([]);
+  });
+
+  it('list newest first', async () => {
+    await store.putProjectVersion(ref, projectVersion('old', { createdAt: 1 }));
+    await store.putProjectVersion(ref, projectVersion('new', { createdAt: 2 }));
+    expect((await store.listProjectVersions(ref)).map((v) => v.id)).toEqual(['new', 'old']);
+  });
+
+  it('change in place', async () => {
+    await store.putProjectVersion(ref, projectVersion('a'));
+    await store.putProjectVersion(ref, projectVersion('a', { name: 'Renamed' }));
+    expect((await store.listProjectVersions(ref)).map((v) => v.name)).toEqual(['Renamed']);
+  });
+
+  it('leave the list when deleted', async () => {
+    await store.putProjectVersion(ref, projectVersion('a'));
+    await store.removeProjectVersion(ref, 'a');
+    expect(await store.listProjectVersions(ref)).toEqual([]);
+  });
+
+  it('hold copies apart from anything else', async () => {
+    expect(await store.readKeptCopy(ref, 'v1')).toBeNull();
+    await store.writeKeptCopy(ref, 'v1', bytes(1, 2));
+    expect(Array.from((await store.readKeptCopy(ref, 'v1'))!)).toEqual([1, 2]);
+    await store.removeKeptCopy(ref, 'v1');
+    expect(await store.readKeptCopy(ref, 'v1')).toBeNull();
+  });
+});
+
+describe('project versions in IndexedDB', () => {
+  const ref = { projectId: 'p1' };
+
+  it("keep each project's apart", async () => {
+    const store = createIndexedDbStore(new IDBFactory());
+    await store.putProjectVersion(ref, projectVersion('a'));
+    await store.putProjectVersion({ projectId: 'p2' }, projectVersion('b', { projectId: 'p2' }));
+    expect((await store.listProjectVersions(ref)).map((v) => v.id)).toEqual(['a']);
+  });
+
+  it('go with the project, along with their copies', async () => {
+    const store = createIndexedDbStore(new IDBFactory());
+    await store.putProjectVersion(ref, projectVersion('a'));
+    await store.writeKeptCopy(ref, 'v1', bytes(1));
+    await store.removeProjectHistory(ref);
+    expect(await store.listProjectVersions(ref)).toEqual([]);
+    expect(await store.readKeptCopy(ref, 'v1')).toBeNull();
+  });
+
+  it('are added without disturbing the versions of someone already using the app', async () => {
+    const idb = new IDBFactory();
+    await new Promise<void>((resolve, reject) => {
+      const request = idb.open('authorsnote-versions', 1);
+      request.onupgradeneeded = () => {
+        const records = request.result.createObjectStore('versionMeta', { keyPath: 'id' });
+        records.createIndex('byHistory', 'historyId');
+        request.result.createObjectStore('versionBlobs');
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const tx = request.result.transaction(['versionMeta', 'versionBlobs'], 'readwrite');
+        tx.objectStore('versionMeta').put(meta('from-before'));
+        tx.objectStore('versionBlobs').put(bytes(9), 'from-before');
+        tx.oncomplete = () => { request.result.close(); resolve(); };
+      };
+    });
+    const store = createIndexedDbStore(idb);
+    expect((await store.list({ historyId: 'h1' })).map((v) => v.id)).toEqual(['from-before']);
+    expect(Array.from(await store.getSnapshot({ historyId: 'h1' }, 'from-before'))).toEqual([9]);
+    await store.putProjectVersion(ref, projectVersion('a'));
+    expect(await store.listProjectVersions(ref)).toHaveLength(1);
+  });
+});
+
+describe('project versions in the project folder', () => {
+  const ref = { projectId: 'p1', dirPath: 'C:\\docs\\Novel' };
+  const key = `project:${ref.dirPath}`;
+
+  it("sets damaged records aside rather than overwriting them", async () => {
+    const { api, indexes } = fakeSidecar();
+    indexes.set(key, '{ not json');
+    const store = createDesktopStore(api);
+    expect(await store.listProjectVersions(ref)).toEqual([]);
+    expect(api.projectHistorySetAside).not.toHaveBeenCalled();
+    await store.putProjectVersion(ref, projectVersion('a'));
+    expect(api.projectHistorySetAside).toHaveBeenCalledWith(ref.dirPath);
+    expect(await store.listProjectVersions(ref)).toHaveLength(1);
+  });
+
+  it('clears tombstones older than 30 days as it writes', async () => {
+    const { api, indexes } = fakeSidecar();
+    const store = createDesktopStore(api);
+    await store.putProjectVersion(ref, projectVersion('a'));
+    await store.removeProjectVersion(ref, 'a');
+    expect(indexes.get(key)).toContain('deletedAt');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + TOMBSTONE_MS + 1000);
+    await store.putProjectVersion(ref, projectVersion('b'));
+    expect(indexes.get(key)).not.toContain('deletedAt');
+    vi.restoreAllMocks();
   });
 });
 

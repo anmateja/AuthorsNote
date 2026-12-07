@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DocList } from '../components/DocList';
 import { Icon } from '../components/Icon';
 import { ImportButton } from '../components/ImportButton';
+import { ProjectVersions } from '../components/ProjectVersions';
 import { actions, projectDaily, projectGoalFor, useAppState, type Project as ProjectType } from '../lib/store';
 import { desktop, isDesktop } from '../lib/desktop';
 import { EXPORT_FORMATS, type ExportFormat } from '../lib/exportFormats';
@@ -79,7 +80,8 @@ function ProjectView({ project }: { project: ProjectType }) {
   const remove = (keepDocs: boolean) => {
     const message = keepDocs
       ? `Delete the project "${project.name}" but keep its documents?` +
-        (project.dirPath ? '\n\nThey\'ll move to your default folder.' : '')
+        (project.dirPath ? '\n\nThey\'ll move to your default folder.' : '') +
+        '\n\nIts project versions go with it, but each document keeps its own versions.'
       : `Delete "${project.name}" and its ${list.length} document${list.length === 1 ? '' : 's'}?` +
         (project.dirPath ? '\n\nThe folder will be moved to the Recycle Bin.' : " This can't be undone.");
     if (!confirm(`${message}\n\nYour daily word counts are kept.`)) return;
@@ -149,6 +151,8 @@ function ProjectView({ project }: { project: ProjectType }) {
           <DocList docs={list} />
         )}
       </section>
+
+      <ProjectVersions project={project} empty={list.length === 0} />
 
       <ProjectExport project={project} empty={list.length === 0} />
 

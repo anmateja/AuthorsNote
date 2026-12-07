@@ -38,6 +38,15 @@ export interface DesktopApi {
   /** Moves a document's file into a folder; returns its new path. */
   moveDoc(path: string, destDir: string): Promise<string>;
   dissolveProject(dir: string): Promise<void>;
+  /** Project versions, kept in a folder inside the project. Null if it has none. */
+  projectHistoryReadIndex(dir: string): Promise<string | null>;
+  projectHistoryWriteIndex(dir: string, data: string): Promise<void>;
+  /** A deleted document's version, kept for the project versions that use it. Null if there's no copy. */
+  projectHistoryReadCopy(dir: string, id: string): Promise<Uint8Array | null>;
+  projectHistoryWriteCopy(dir: string, id: string, bytes: Uint8Array): Promise<void>;
+  projectHistoryDeleteCopy(dir: string, id: string): Promise<void>;
+  /** Renames the project versions folder out of the way, without deleting anything. */
+  projectHistorySetAside(dir: string): Promise<void>;
   trashProject(dir: string): Promise<void>;
   chooseExportFolder(startDir: string | null): Promise<string | null>;
   writeExportFolder(parentDir: string, name: string, files: { name: string; bytes: Uint8Array }[]): Promise<string>;

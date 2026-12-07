@@ -196,6 +196,21 @@ If there's no room for a new version, the document's oldest recovery points are 
 
 **For a later move to a server.** `src/lib/versionStore.ts` is the only code that touches IndexedDB or the history folders. Records have global IDs, a `schemaVersion` and an `updatedAt`, snapshots are separate from their records, and a deleted version leaves a small tombstone for 30 days. `dump()` and `load()` turn a whole history into one zip file and back, for moving it. That isn't offered as a feature for writers.
 
+## Project versions
+
+*Save project version* on a project's page marks the whole project, such as when a draft is finished. Each document gets a saved version under the same name, unless one of its saved versions already says exactly the same, and the project version points at them. A document whose file can't be found is left out, and you're told which.
+
+**Restore** first lists what would change, document by document, and you can untick any you want to leave as they are:
+
+- A document that's moved out of the project is restored where it is now, and stays there.
+- A document that's been deleted comes back as a new document. When a document in a project version is deleted, the version it needs is copied into the project's records first. Its other versions are still lost.
+- A document added since isn't touched.
+- A document whose version has been deleted can't be restored. The Versions panel warns about this before you delete one.
+
+What the documents say now is first saved as a project version named *Before restoring "…"*, and if that can't be saved nothing changes. *Undo this restore* restores that, or you can restore it from the list later. A document brought back stays when you undo. A restore changes neither today's word count nor any document's log, just as with a single document.
+
+On the desktop, project versions are in a `project.history` folder inside the project's folder, and in the browser they're in IndexedDB beside the versions. Deleting a project version leaves the documents and their versions alone. Deleting a project and keeping its documents sends the `project.history` folder to the Recycle Bin, and each document keeps its own versions.
+
 ## How word counting works
 
 - Each document keeps its last saved word count. On every save (about 0.4 s after you stop typing) the
@@ -262,6 +277,8 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 - `src/lib/wordcount.ts`: word counting
 - `src/lib/versions.ts`: version history's records, snapshots and how an entry describes itself
 - `src/lib/versionStore.ts`: where versions are kept (IndexedDB, or a folder beside the document)
+- `src/lib/projectVersions.ts`: what a project version records, and working out what restoring one would do
+- `src/components/ProjectVersions.tsx`: the Project versions section of a project's page, and its restore preview
 - `src/lib/align.ts`: matches the passages of two drafts for composing, including rewrites, joins, splits and moves, and builds the result of the writer's choices (run in `src/lib/align.worker.ts`)
 - `src/lib/compose.ts`: an unfinished composition: its own copies of both drafts, and the choices so far
 - `src/pages/Compose.tsx`: the screen for choosing between two drafts, by passage or by scene
