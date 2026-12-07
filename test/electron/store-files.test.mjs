@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  deleteKeptCopy, readKeptCopy, readProjectHistoryIndex, setAsideProjectHistory, writeKeptCopy, writeProjectHistoryIndex, PROJECT_HISTORY_DIR,
   assertDocPath, copyHistoryDir, createDocFile, createProjectDir, deleteVersionSnapshot, dissolveProjectDir, historyDir,
   moveDocFile, readHistoryIndex, readProjectDir, readVersionSnapshot, renameDocFile, renameProjectDir, setAsideHistory,
   writeAtomic, writeHistoryIndex, writeProjectFile, writeVersionSnapshot,
@@ -39,6 +40,12 @@ beforeEach(async () => {
     historyDeleteSnapshot: deleteVersionSnapshot,
     historySetAside: setAsideHistory,
     historyCopy: copyHistoryDir,
+    projectHistoryReadIndex: readProjectHistoryIndex,
+    projectHistoryWriteIndex: writeProjectHistoryIndex,
+    projectHistoryReadCopy: readKeptCopy,
+    projectHistoryWriteCopy: writeKeptCopy,
+    projectHistoryDeleteCopy: deleteKeptCopy,
+    projectHistorySetAside: setAsideProjectHistory,
     setTheme: async () => {},
   };
   vi.resetModules();
@@ -322,6 +329,66 @@ describe('version history', () => {
     await store.actions.moveDocToProject(id, projectId);
     expect(fs.existsSync(pathOf(id))).toBe(true);
     expect(store.getState().storageError).toContain(left);
+  });
+});
+
+describe('project versions on real files', () => {
+  const setUp = async () => {
+    const projectId = await store.actions.createProject('Novel', '');
+    const docId = await store.actions.createDoc('Chapter', paragraph('the old words'), 3, projectId);
+    await store.saveEverything();
+    return { projectId, docId, folder: store.getState().projects[projectId].dirPath };
+  };
+
+  it('keeps its record in the project folder, and restores the file', async () => {
+    const { projectId, docId, folder } = await setUp();
+    const version = await store.actions.saveProjectVersion(projectId, { name: 'Draft 1', note: '' });
+    expect(fs.readdirSync(path.join(folder, PROJECT_HISTORY_DIR))).toEqual(['index.json']);
+    store.actions.saveContent(docId, paragraph('the new words go here'), 5, 2);
+    await store.saveEverything();
+    await store.actions.restoreProjectVersion(projectId, version.id, version.entries.map((e) => e.historyId));
+    await store.saveEverything();
+    const file = store.getState().docs[docId].filePath;
+    expect(textIn(file)).toContain('the old words');
+    expect(onDisk(file).wordCount).toBe(3);
+  });
+
+  it('still finds them after the project is renamed', async () => {
+    const { projectId, docId } = await setUp();
+    const version = await store.actions.saveProjectVersion(projectId, { name: 'Draft 1', note: '' });
+    store.actions.updateProject(projectId, { name: 'Saga' });
+    await store.saveEverything();
+    expect((await store.actions.listProjectVersions(projectId)).map((v) => v.id)).toEqual([version.id]);
+    store.actions.saveContent(docId, paragraph('the new words go here'), 5, 2);
+    await store.saveEverything();
+    expect(await store.actions.previewProjectRestore(projectId, version.id)).toEqual([expect.objectContaining({ kind: 'change', title: 'Chapter' })]);
+  });
+
+  it('copies out a deleted document, then brings it back as a file', async () => {
+    const { projectId, docId, folder } = await setUp();
+    const version = await store.actions.saveProjectVersion(projectId, { name: 'Draft 1', note: '' });
+    window.desktop.trashDoc = async (p) => {
+      fs.rmSync(p);
+      fs.rmSync(`${p}.history`, { recursive: true, force: true });
+    };
+    await store.actions.deleteDoc(docId);
+    expect(fs.existsSync(path.join(folder, 'Chapter.nwd'))).toBe(false);
+    expect(fs.existsSync(path.join(folder, PROJECT_HISTORY_DIR, `${version.entries[0].versionId}.json.gz`))).toBe(true);
+    await store.actions.restoreProjectVersion(projectId, version.id, version.entries.map((e) => e.historyId));
+    await store.saveEverything();
+    const file = path.join(folder, 'Chapter.nwd');
+    expect(textIn(file)).toContain('the old words');
+    expect(onDisk(file).historyId).toBe(version.entries[0].historyId);
+  });
+
+  it('goes on deleting the document even if its version cannot be copied', async () => {
+    const { projectId, docId } = await setUp();
+    await store.actions.saveProjectVersion(projectId, { name: 'Draft 1', note: '' });
+    window.desktop.trashDoc = async (p) => { fs.rmSync(p); };
+    window.desktop.projectHistoryWriteCopy = async () => { throw new Error('disk full'); };
+    await store.actions.deleteDoc(docId);
+    expect(store.getState().docs[docId]).toBeUndefined();
+    expect(store.getState().storageError).toMatch(/may not be able to bring it back: disk full/);
   });
 });
 

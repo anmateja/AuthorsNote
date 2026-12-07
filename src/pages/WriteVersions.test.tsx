@@ -315,7 +315,7 @@ describe('managing versions', () => {
     const historyId = getState().docs[id].historyId!;
     await act2(() => actions.deleteDoc(id));
     const remaining = await new Promise<number>((resolve, reject) => {
-      const open = indexedDB.open('authorsnote-versions', 1);
+      const open = indexedDB.open('authorsnote-versions');
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
         const request = open.result.transaction('versionMeta').objectStore('versionMeta').index('byHistory').getAll(historyId);

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   assertDocPath, assertProjectDir, carryHistory, cleanName, copyHistoryDir, countWords, createDocFile, createProjectDir,
-  deleteVersionSnapshot, dissolveProjectDir, historyDir, moveDocFile, readHistoryIndex, readProjectDir,
+  deleteKeptCopy, deleteVersionSnapshot, dissolveProjectDir, historyDir, moveDocFile, PROJECT_HISTORY_DIR, readHistoryIndex, readKeptCopy, readProjectDir,
+  readProjectHistoryIndex, setAsideProjectHistory, writeKeptCopy, writeProjectHistoryIndex,
   readVersionSnapshot, renameDocFile, renameProjectDir, renameWithRetry, setAsideHistory, writeAtomic, writeExportFolder,
   writeHistoryIndex, writeVersionSnapshot,
 } from '../../electron/files.mjs';
@@ -254,6 +255,52 @@ describe('small helpers', () => {
   it('countWords matches the app counter', () => {
     expect(countWords("Don't stop, well-known words")).toBe(4);
     expect(countWords('')).toBe(0);
+  });
+});
+
+describe("a project's versions folder", () => {
+  it('sits inside the project, and a scan for documents ignores it', async () => {
+    const project = await createProjectDir(dir, 'Novel', 'x');
+    expect(await readProjectHistoryIndex(project)).toBeNull();
+    await writeProjectHistoryIndex(project, 'records');
+    await writeKeptCopy(project, 'v1', new Uint8Array([1, 2]));
+    expect(await readProjectHistoryIndex(project)).toBe('records');
+    expect(Array.from(await readKeptCopy(project, 'v1'))).toEqual([1, 2]);
+    expect(list(path.join(project, PROJECT_HISTORY_DIR))).toEqual(['index.json', 'v1.json.gz']);
+    expect((await readProjectDir(project)).docs).toEqual([]);
+  });
+
+  it('gives null for a copy that is not there, and deleting one twice is fine', async () => {
+    const project = await createProjectDir(dir, 'Novel', 'x');
+    expect(await readKeptCopy(project, 'v1')).toBeNull();
+    await writeKeptCopy(project, 'v1', new Uint8Array([1]));
+    await deleteKeptCopy(project, 'v1');
+    await deleteKeptCopy(project, 'v1');
+    expect(await readKeptCopy(project, 'v1')).toBeNull();
+  });
+
+  it('goes with the project when it is renamed', async () => {
+    const project = await createProjectDir(dir, 'Novel', 'x');
+    await writeProjectHistoryIndex(project, 'records');
+    const renamed = await renameProjectDir(project, 'Saga');
+    expect(await readProjectHistoryIndex(renamed)).toBe('records');
+  });
+
+  it('moves aside without being overwritten', async () => {
+    const project = await createProjectDir(dir, 'Novel', 'x');
+    await writeProjectHistoryIndex(project, 'damaged');
+    await setAsideProjectHistory(project);
+    expect(await readProjectHistoryIndex(project)).toBeNull();
+    const aside = list(project).find((f) => f.startsWith(`${PROJECT_HISTORY_DIR}.old-`));
+    expect(fs.readFileSync(path.join(project, aside, 'index.json'), 'utf8')).toBe('damaged');
+  });
+
+  it('only acts on a real project, and a real version ID', async () => {
+    await expect(readProjectHistoryIndex(dir)).rejects.toThrow('Not an AuthorsNote project folder');
+    await expect(writeKeptCopy(dir, 'v1', new Uint8Array())).rejects.toThrow('Not an AuthorsNote project folder');
+    const project = await createProjectDir(dir, 'Novel', 'x');
+    await expect(writeKeptCopy(project, '../../evil', new Uint8Array())).rejects.toThrow('Not a version ID');
+    await expect(readKeptCopy(project, '..\\evil')).rejects.toThrow('Not a version ID');
   });
 });
 

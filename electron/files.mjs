@@ -225,6 +225,47 @@ export async function copyHistoryDir(from, to) {
   await fs.cp(source, historyDir(to), { recursive: true });
 }
 
+// ---------- project versions: a folder inside the project ----------
+
+/** Can't clash with a document's history, as those are named after files ending in .nwd. */
+export const PROJECT_HISTORY_DIR = 'project.history';
+
+function projectHistoryDir(dir) {
+  assertProjectDir(dir);
+  return path.join(dir, PROJECT_HISTORY_DIR);
+}
+
+function keptCopyPath(dir, id) {
+  const folder = projectHistoryDir(dir);
+  assertVersionId(id);
+  return path.join(folder, `${id}.json.gz`);
+}
+
+export async function readProjectHistoryIndex(dir) {
+  return fs.readFile(path.join(projectHistoryDir(dir), INDEX_FILE), 'utf8').catch((e) => orMissing(e, null));
+}
+
+export async function writeProjectHistoryIndex(dir, data) {
+  await writeAtomic(path.join(projectHistoryDir(dir), INDEX_FILE), data);
+}
+
+/** A deleted document's version, kept for the project versions that use it. Null if there's no copy. */
+export const readKeptCopy = async (dir, id) => fs.readFile(keptCopyPath(dir, id)).catch((e) => orMissing(e, null));
+
+export const writeKeptCopy = async (dir, id, bytes) => {
+  await writeAtomic(keptCopyPath(dir, id), Buffer.from(bytes));
+};
+
+export const deleteKeptCopy = async (dir, id) => {
+  await fs.unlink(keptCopyPath(dir, id)).catch((e) => orMissing(e));
+};
+
+/** Moves damaged records out of the way under a new name, so nothing in them is ever overwritten. */
+export async function setAsideProjectHistory(dir) {
+  const folder = projectHistoryDir(dir);
+  if (existsSync(folder)) await renameWithRetry(folder, `${folder}.old-${randomUUID().slice(0, 8)}`);
+}
+
 // ---------- projects: a folder holding project.json and the project's .nwd files ----------
 
 /** Creates a new project folder inside `parentDir`, without reusing an existing folder. */

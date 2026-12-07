@@ -3,6 +3,7 @@ import type { DesktopApi } from './desktop';
 import {
   isLive, newestFirst, recoveryPointsToThin, toTombstone, VERSION_ID, VERSION_SCHEMA, withoutExpired, type VersionMeta,
 } from './versions';
+import type { ProjectVersion } from './projectVersions';
 
 /**
  * Where versions are kept. This is the only code that knows: IndexedDB in the
@@ -20,10 +21,17 @@ export interface HistoryRef {
   filePath?: string;
 }
 
+export interface ProjectRef {
+  projectId: string;
+  /** Desktop: the project's folder, which holds its project versions. */
+  dirPath?: string;
+}
+
 export type ComposePart = 'sources' | 'work';
 const COMPOSE_PARTS: ComposePart[] = ['sources', 'work'];
 /** A name that a version's own ID can't take. It goes through the same checks, and sits with the snapshots. */
 const composeName = (ref: HistoryRef, part: ComposePart) => `compose-${part}-${ref.historyId}`;
+const keptName = (ref: ProjectRef, versionId: string) => `kept-${ref.projectId}-${versionId}`;
 
 export interface VersionStore {
   /** The history's versions, newest first, without tombstones. */
@@ -42,6 +50,18 @@ export interface VersionStore {
   readCompose(ref: HistoryRef, part: ComposePart): Promise<Uint8Array | null>;
   writeCompose(ref: HistoryRef, part: ComposePart, bytes: Uint8Array): Promise<void>;
   removeCompose(ref: HistoryRef): Promise<void>;
+  /** A project's versions, newest first, without tombstones. */
+  listProjectVersions(ref: ProjectRef): Promise<ProjectVersion[]>;
+  /** Adds a project version, or changes one. */
+  putProjectVersion(ref: ProjectRef, version: ProjectVersion): Promise<void>;
+  /** Deletes a project version and leaves a tombstone. The versions it points at stay. */
+  removeProjectVersion(ref: ProjectRef, id: string): Promise<void>;
+  /** A deleted document's version, kept for the project versions that use it, or null if there's no copy. */
+  readKeptCopy(ref: ProjectRef, versionId: string): Promise<Uint8Array | null>;
+  writeKeptCopy(ref: ProjectRef, versionId: string, bytes: Uint8Array): Promise<void>;
+  removeKeptCopy(ref: ProjectRef, versionId: string): Promise<void>;
+  /** The project was deleted. On the desktop its folder has already been dealt with. */
+  removeProjectHistory(ref: ProjectRef): Promise<void>;
   /** The whole history, tombstones included, as one plain zip: for the future move to a server, not for writers. */
   dump(ref: HistoryRef): Promise<Uint8Array>;
   /** Merges a dump back in. For a version in both, the one changed last wins. */
@@ -126,6 +146,8 @@ const DB_NAME = 'authorsnote-versions';
 const META = 'versionMeta';
 const BLOBS = 'versionBlobs';
 const BY_HISTORY = 'byHistory';
+const PROJECT_VERSIONS = 'projectVersions';
+const BY_PROJECT = 'byProject';
 
 const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
@@ -144,11 +166,16 @@ export function createIndexedDbStore(idb: IDBFactory): VersionStore {
 
   const open = () => {
     opening ??= (async () => {
-      const request = idb.open(DB_NAME, 1);
-      request.onupgradeneeded = () => {
-        const meta = request.result.createObjectStore(META, { keyPath: 'id' });
-        meta.createIndex(BY_HISTORY, 'historyId');
-        request.result.createObjectStore(BLOBS);
+      const request = idb.open(DB_NAME, 2);
+      request.onupgradeneeded = ({ oldVersion }) => {
+        if (oldVersion < 1) {
+          const meta = request.result.createObjectStore(META, { keyPath: 'id' });
+          meta.createIndex(BY_HISTORY, 'historyId');
+          request.result.createObjectStore(BLOBS);
+        }
+        if (oldVersion < 2) {
+          request.result.createObjectStore(PROJECT_VERSIONS, { keyPath: 'id' }).createIndex(BY_PROJECT, 'projectId');
+        }
       };
       const db = await done(request);
       db.onversionchange = () => { db.close(); opening = null; };
@@ -161,12 +188,19 @@ export function createIndexedDbStore(idb: IDBFactory): VersionStore {
 
   /** Clears old tombstones of every history, including those of deleted documents, which are never listed again. */
   const purgeExpired = async (db: IDBDatabase) => {
-    const tx = db.transaction(META, 'readwrite');
-    const store = tx.objectStore(META);
-    const all = await done(store.getAll()) as VersionMeta[];
-    const keep = new Set(withoutExpired(all));
-    for (const v of all) if (!keep.has(v)) store.delete(v.id);
+    const tx = db.transaction([META, PROJECT_VERSIONS], 'readwrite');
+    for (const name of [META, PROJECT_VERSIONS]) {
+      const store = tx.objectStore(name);
+      const all = await done(store.getAll()) as VersionMeta[];
+      const keep = new Set(withoutExpired(all));
+      for (const v of all) if (!keep.has(v)) store.delete(v.id);
+    }
     await finished(tx);
+  };
+
+  const projectRecords = async (db: IDBDatabase, projectId: string) => {
+    const tx = db.transaction(PROJECT_VERSIONS, 'readonly');
+    return await done(tx.objectStore(PROJECT_VERSIONS).index(BY_PROJECT).getAll(projectId)) as ProjectVersion[];
   };
 
   const records = async (db: IDBDatabase, historyId: string) => {
@@ -242,6 +276,56 @@ export function createIndexedDbStore(idb: IDBFactory): VersionStore {
       await finished(tx);
     },
 
+    async listProjectVersions({ projectId }) {
+      return (await projectRecords(await open(), projectId)).filter(isLive).sort(newestFirst);
+    },
+
+    async putProjectVersion(_ref, version) {
+      const db = await open();
+      const tx = db.transaction(PROJECT_VERSIONS, 'readwrite');
+      tx.objectStore(PROJECT_VERSIONS).put(version);
+      await finished(tx);
+    },
+
+    async removeProjectVersion(_ref, id) {
+      const db = await open();
+      const tx = db.transaction(PROJECT_VERSIONS, 'readwrite');
+      const records = tx.objectStore(PROJECT_VERSIONS);
+      const version = await done(records.get(id)) as ProjectVersion | undefined;
+      if (version && isLive(version)) records.put(toTombstone(version));
+      await finished(tx);
+    },
+
+    async readKeptCopy(ref, versionId) {
+      const db = await open();
+      return (await done(db.transaction(BLOBS, 'readonly').objectStore(BLOBS).get(keptName(ref, versionId))) as Uint8Array | undefined) ?? null;
+    },
+
+    async writeKeptCopy(ref, versionId, bytes) {
+      const db = await open();
+      const tx = db.transaction(BLOBS, 'readwrite');
+      tx.objectStore(BLOBS).put(bytes, keptName(ref, versionId));
+      await finished(tx);
+    },
+
+    async removeKeptCopy(ref, versionId) {
+      const db = await open();
+      const tx = db.transaction(BLOBS, 'readwrite');
+      tx.objectStore(BLOBS).delete(keptName(ref, versionId));
+      await finished(tx);
+    },
+
+    async removeProjectHistory(ref) {
+      const db = await open();
+      const all = await projectRecords(db, ref.projectId);
+      const tx = db.transaction([PROJECT_VERSIONS, BLOBS], 'readwrite');
+      for (const version of all) {
+        if (isLive(version)) tx.objectStore(PROJECT_VERSIONS).put(toTombstone(version));
+        for (const entry of version.entries) tx.objectStore(BLOBS).delete(keptName(ref, entry.versionId));
+      }
+      await finished(tx);
+    },
+
     async dump(ref) {
       return makeDump(ref.historyId, await records(await open(), ref.historyId), (id) => store.getSnapshot(ref, id));
     },
@@ -267,10 +351,13 @@ export function createIndexedDbStore(idb: IDBFactory): VersionStore {
 // ---------- desktop: a folder beside the document ----------
 
 const INDEX_FORMAT = 'authorsnote-history';
+const PROJECT_INDEX_FORMAT = 'authorsnote-project-history';
 
 /** The parts of the desktop API the sidecar needs. */
 type SidecarApi = Pick<DesktopApi,
-  'historyReadIndex' | 'historyWriteIndex' | 'historyReadSnapshot' | 'historyWriteSnapshot' | 'historyDeleteSnapshot' | 'historySetAside'>;
+  'historyReadIndex' | 'historyWriteIndex' | 'historyReadSnapshot' | 'historyWriteSnapshot' | 'historyDeleteSnapshot' | 'historySetAside'
+  | 'projectHistoryReadIndex' | 'projectHistoryWriteIndex' | 'projectHistoryReadCopy' | 'projectHistoryWriteCopy'
+  | 'projectHistoryDeleteCopy' | 'projectHistorySetAside'>;
 
 interface SidecarIndex {
   format: typeof INDEX_FORMAT;
@@ -315,6 +402,32 @@ export function createDesktopStore(api: SidecarApi): VersionStore {
     if (foreign) await api.historySetAside(fileOf(ref));
     return versions;
   };
+
+  const folderOf = (ref: ProjectRef) => {
+    if (!ref.dirPath) throw new Error('This project has no folder to keep its versions in.');
+    return ref.dirPath;
+  };
+
+  /** A project's records. Damaged ones are ignored, and moved aside rather than overwritten. */
+  const readProjectIndex = async (ref: ProjectRef): Promise<{ versions: ProjectVersion[]; damaged: boolean }> => {
+    const text = await api.projectHistoryReadIndex(folderOf(ref));
+    if (text === null) return { versions: [], damaged: false };
+    try {
+      const index = JSON.parse(text) as { format?: string; versions?: ProjectVersion[] };
+      if (index.format === PROJECT_INDEX_FORMAT && Array.isArray(index.versions)) return { versions: index.versions, damaged: false };
+    } catch { /* treated as damaged, below */ }
+    return { versions: [], damaged: true };
+  };
+
+  const projectVersionsForWriting = async (ref: ProjectRef) => {
+    const { versions, damaged } = await readProjectIndex(ref);
+    if (damaged) await api.projectHistorySetAside(folderOf(ref));
+    return versions;
+  };
+
+  const writeProjectIndex = (ref: ProjectRef, versions: ProjectVersion[]) => api.projectHistoryWriteIndex(folderOf(ref), JSON.stringify({
+    format: PROJECT_INDEX_FORMAT, schemaVersion: VERSION_SCHEMA, versions: withoutExpired(versions),
+  }, null, 2));
 
   const store: VersionStore = {
     async list(ref) {
@@ -364,6 +477,37 @@ export function createDesktopStore(api: SidecarApi): VersionStore {
     async removeCompose(ref) {
       // The work goes first: without it, the drafts alone don't count as a composition.
       for (const part of [...COMPOSE_PARTS].reverse()) await api.historyDeleteSnapshot(fileOf(ref), composeName(ref, part));
+    },
+
+    async listProjectVersions(ref) {
+      return (await readProjectIndex(ref)).versions.filter(isLive).sort(newestFirst);
+    },
+
+    async putProjectVersion(ref, version) {
+      const versions = await projectVersionsForWriting(ref);
+      await writeProjectIndex(ref, [...versions.filter((v) => v.id !== version.id), version]);
+    },
+
+    async removeProjectVersion(ref, id) {
+      const versions = await projectVersionsForWriting(ref);
+      await writeProjectIndex(ref, versions.map((v) => (v.id === id && isLive(v) ? toTombstone(v) : v)));
+    },
+
+    async readKeptCopy(ref, versionId) {
+      const bytes = await api.projectHistoryReadCopy(folderOf(ref), versionId);
+      return bytes && new Uint8Array(bytes);
+    },
+
+    async writeKeptCopy(ref, versionId, bytes) {
+      await api.projectHistoryWriteCopy(folderOf(ref), versionId, bytes);
+    },
+
+    async removeKeptCopy(ref, versionId) {
+      await api.projectHistoryDeleteCopy(folderOf(ref), versionId);
+    },
+
+    async removeProjectHistory() {
+      // Nothing to do: it's in the project's folder, which is dealt with when the project goes.
     },
 
     async dump(ref) {

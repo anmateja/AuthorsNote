@@ -8,9 +8,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   assertDocPath, assertProjectDir, cleanName, copyHistoryDir, countWords, createDocFile, createProjectDir,
-  deleteVersionSnapshot, dissolveProjectDir, DOC_EXT, historyDir, moveDocFile, readHistoryIndex, readProjectDir,
-  readVersionSnapshot, renameDocFile, renameProjectDir, setAsideHistory, writeAtomic, writeExportFolder,
-  writeHistoryIndex, writeProjectFile, writeVersionSnapshot,
+  deleteKeptCopy, deleteVersionSnapshot, dissolveProjectDir, DOC_EXT, historyDir, moveDocFile, PROJECT_HISTORY_DIR,
+  readHistoryIndex, readKeptCopy, readProjectDir, readProjectHistoryIndex, readVersionSnapshot, renameDocFile,
+  renameProjectDir, setAsideHistory, setAsideProjectHistory, writeAtomic, writeExportFolder, writeHistoryIndex,
+  writeKeptCopy, writeProjectFile, writeProjectHistoryIndex, writeVersionSnapshot,
 } from './files.mjs';
 import { setupUpdates } from './updates.mjs';
 
@@ -295,7 +296,19 @@ function registerIpc() {
   handle('writeProject', writeProjectFile);
   handle('renameProject', renameProjectDir);
   handle('moveDoc', moveDocFile);
-  handle('dissolveProject', dissolveProjectDir);
+  /** The project's own versions go to the Recycle Bin, as they mean nothing without it. Documents keep their versions. */
+  handle('dissolveProject', async (dir) => {
+    assertProjectDir(dir);
+    const history = path.join(dir, PROJECT_HISTORY_DIR);
+    if (existsSync(history)) await shell.trashItem(history).catch(() => {});
+    await dissolveProjectDir(dir);
+  });
+  handle('projectHistoryReadIndex', readProjectHistoryIndex);
+  handle('projectHistoryWriteIndex', writeProjectHistoryIndex);
+  handle('projectHistoryReadCopy', readKeptCopy);
+  handle('projectHistoryWriteCopy', writeKeptCopy);
+  handle('projectHistoryDeleteCopy', deleteKeptCopy);
+  handle('projectHistorySetAside', setAsideProjectHistory);
 
   /** Moves a project folder, with everything in it, to the Recycle Bin. */
   handle('trashProject', async (dir) => {

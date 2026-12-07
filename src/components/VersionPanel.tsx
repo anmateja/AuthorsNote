@@ -93,8 +93,12 @@ export function VersionPanel({ docId, refresh, previewingId, onSaveNew, onCompos
   const reload = () => setChanges((n) => n + 1);
   const report = (what: string) => (e: unknown) => onError(`${what}: ${e instanceof Error ? e.message : e}`);
 
-  const remove = (version: VersionMeta) => {
-    if (!confirm(`Delete the version "${versionLabel(version)}"? This can't be undone, but your document won't change.`)) return;
+  const remove = async (version: VersionMeta) => {
+    const usedBy = await actions.projectVersionsUsing(version.id).catch(() => []);
+    const warning = usedBy.length
+      ? `\n\nThe project ${usedBy.length === 1 ? 'version' : 'versions'} ${usedBy.map((name) => `"${name}"`).join(', ')} ${usedBy.length === 1 ? 'uses' : 'use'} it, so restoring ${usedBy.length === 1 ? 'that' : 'those'} couldn't include this document.`
+      : '';
+    if (!confirm(`Delete the version "${versionLabel(version)}"? This can't be undone, but your document won't change.${warning}`)) return;
     actions.deleteVersion(docId, version.id).then(reload, report("Couldn't delete the version"));
   };
 

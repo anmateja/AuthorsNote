@@ -11,7 +11,7 @@ export function SaveVersionDialog({ heading, saveLabel, initial, existing, onSav
   saveLabel: string;
   initial?: { name: string; note: string };
   /** The versions to check a name against. */
-  existing: VersionMeta[];
+  existing: Pick<VersionMeta, 'kind' | 'name'>[];
   onSave: (details: { name: string; note: string }) => void;
   onClose: () => void;
 }) {

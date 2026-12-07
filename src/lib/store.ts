@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { clampMinutes, DEFAULT_SPRINT_MINUTES } from './sprint';
 import type { JSONContent } from '@tiptap/core';
-import { EMPTY_DOC } from './extensions';
+import { getSchema } from '@tiptap/core';
+import { baseExtensions, EMPTY_DOC } from './extensions';
 import { cleanCustomFormat, type CustomFormat } from './docFormats';
 import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
 import { decodeSources, decodeWork, emptyWork, encodeSources, encodeWork, type ComposeSession, type ComposeSource, type ComposeSources, type ComposeWork } from './compose';
@@ -10,7 +11,10 @@ import {
   decodeSnapshot, describeChange, encodeSnapshot, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
 } from './versions';
 import {
-  createDesktopStore, createIndexedDbStore, putMakingRoom, thinRecoveryPoints, type HistoryRef, type VersionStore,
+  nameBeforeRestoring, planRestore, projectVersionLabel, type PlanDoc, type ProjectVersion, type ProjectVersionEntry, type RestoreItem,
+} from './projectVersions';
+import {
+  createDesktopStore, createIndexedDbStore, putMakingRoom, thinRecoveryPoints, type HistoryRef, type ProjectRef, type VersionStore,
 } from './versionStore';
 
 /**
@@ -516,6 +520,47 @@ let warnedAboutRecovery = false;
 const historyRef = (doc: WritingDoc): HistoryRef | null =>
   doc.historyId ? { historyId: doc.historyId, filePath: doc.filePath } : null;
 
+const projectRef = (id: string): ProjectRef => {
+  const project = state.projects[id];
+  if (!project) throw new Error('This project could not be found.');
+  return { projectId: id, dirPath: project.dirPath };
+};
+
+/** Checks text against what the editor can show, before it's put in a document that isn't open. */
+function checkFitsEditor(content: JSONContent) {
+  schemaForChecks ??= getSchema(baseExtensions);
+  schemaForChecks.nodeFromJSON(content).check();
+}
+let schemaForChecks: ReturnType<typeof getSchema> | undefined;
+
+/**
+ * Copies out what project versions need of a document that's about to be deleted,
+ * as its versions are going. The document is what matters, so a problem here
+ * doesn't stop that: it's mentioned instead.
+ */
+async function keepForProjectVersions(doc: WritingDoc | undefined, exceptProject?: string) {
+  const ref = doc && historyRef(doc);
+  if (!ref || !canStoreVersions() || doc.status === 'missing') return;
+  const projects = Object.values(state.projects).filter((p) => p.id !== exceptProject && p.status !== 'missing' && (!desktop || p.dirPath));
+  if (!projects.length) return;
+  try {
+    await enqueueFileTask(async () => {
+      const store = versions();
+      for (const project of projects) {
+        const target: ProjectRef = { projectId: project.id, dirPath: state.projects[project.id]?.dirPath };
+        const records = await store.listProjectVersions(target);
+        const needed = new Set(records.flatMap((v) => v.entries).filter((e) => e.historyId === ref.historyId).map((e) => e.versionId));
+        for (const versionId of needed) {
+          if (await store.readKeptCopy(target, versionId)) continue;
+          await store.writeKeptCopy(target, versionId, await store.getSnapshot(ref, versionId));
+        }
+      }
+    });
+  } catch (e) {
+    setState({ storageError: `"${doc.title}" was deleted, but a project version that includes it may not be able to bring it back: ${errorText(e)}` });
+  }
+}
+
 /** The history of a document that's in the list, for an action that can't go ahead without one. */
 function requireHistory(id: string): HistoryRef {
   const ref = state.docs[id] && historyRef(state.docs[id]);
@@ -530,6 +575,35 @@ async function warnIfHistoryLeftBehind(doc: WritingDoc, oldPath: string, newPath
   if (await desktop!.exists(left).catch(() => false)) {
     setState({ storageError: `"${doc.title}" moved, but its version history couldn't. It's still in ${left}` });
   }
+}
+
+/** A saved version that already says exactly what the document says, so it needn't be saved again. */
+async function sameSavedVersion(doc: WritingDoc): Promise<VersionMeta | null> {
+  if (!doc.historyId) return null;
+  const text = JSON.stringify(doc.content);
+  for (const version of await actions.listVersions(doc.id)) {
+    if (version.kind !== 'saved' || version.wordCount !== doc.wordCount) continue;
+    const snapshot = await actions.readVersion(doc.id, version.id).catch(() => null);
+    if (snapshot && JSON.stringify(snapshot.content) === text) return version;
+  }
+  return null;
+}
+
+function planFor(version: ProjectVersion): Promise<RestoreItem[]> {
+  if (Object.values(state.docs).some((d) => d.status === 'loading')) {
+    return Promise.reject(new Error('Some documents are still opening. Try again in a moment.'));
+  }
+  return enqueueFileTask(() => {
+    const ref = projectRef(version.projectId);
+    const store = versions();
+    /** From the document's own history if it's there, otherwise from the copy kept when it was deleted. */
+    const read = async (entry: ProjectVersionEntry, doc: PlanDoc | undefined) => {
+      const own = doc?.historyId ? await store.getSnapshot({ historyId: doc.historyId, filePath: state.docs[doc.id]?.filePath }, entry.versionId).catch(() => null) : null;
+      const bytes = own ?? await store.readKeptCopy(ref, entry.versionId);
+      return bytes && decodeSnapshot(bytes);
+    };
+    return planRestore(version, Object.values(state.docs), read, checkFitsEditor);
+  });
 }
 
 /**
@@ -789,6 +863,133 @@ export const actions = {
     await enqueueFileTask(() => versions().remove(requireHistory(id), versionId));
   },
 
+  // ---------- project versions ----------
+
+  async listProjectVersions(projectId: string): Promise<ProjectVersion[]> {
+    if (!canStoreVersions()) return [];
+    return enqueueFileTask(() => versions().listProjectVersions(projectRef(projectId)));
+  },
+
+  /** Marks the project as it is now: a saved version of each document that needs one, and a record pointing at them all. */
+  async saveProjectVersion(projectId: string, details: { name: string; note: string }, { beforeRestore = false, docIds }: {
+    beforeRestore?: boolean;
+    /** Only these documents, rather than everything in the project. */
+    docIds?: string[];
+  } = {}): Promise<ProjectVersion> {
+    const inProject = docIds
+      ? docIds.map((id) => state.docs[id]).filter(Boolean)
+      : Object.values(state.docs).filter((d) => d.projectId === projectId);
+    if (inProject.some((d) => d.status === 'loading')) throw new Error('Some of its documents are still opening. Try again in a moment.');
+    requestPersistentStorage();
+    const entries: ProjectVersionEntry[] = [];
+    const skipped: string[] = [];
+    for (const doc of inProject) {
+      if (doc.status === 'missing') {
+        skipped.push(doc.title);
+        continue;
+      }
+      try {
+        const meta = await sameSavedVersion(doc) ?? await actions.saveVersion(doc.id, { name: details.name, note: details.note });
+        // A saved version always gets saved. Only a recovery point can come back with nothing.
+        entries.push({ historyId: state.docs[doc.id].historyId!, versionId: meta!.id, title: doc.title, wordCount: doc.wordCount });
+      } catch (e) {
+        throw new Error(`"${doc.title}" couldn't be saved. ${errorText(e)}`);
+      }
+    }
+    const now = Date.now();
+    const version: ProjectVersion = {
+      schemaVersion: VERSION_SCHEMA,
+      id: newId(),
+      projectId,
+      name: details.name.trim(),
+      note: details.note.trim(),
+      entries,
+      skipped,
+      ...(beforeRestore && { beforeRestore }),
+      createdAt: now,
+      updatedAt: now,
+    };
+    await enqueueFileTask(() => versions().putProjectVersion(projectRef(projectId), version));
+    return version;
+  },
+
+  async updateProjectVersion(projectId: string, version: ProjectVersion, details: { name: string; note: string }) {
+    await enqueueFileTask(() => versions().putProjectVersion(projectRef(projectId), {
+      ...version, name: details.name.trim(), note: details.note.trim(), updatedAt: Date.now(),
+    }));
+  },
+
+  /** Deletes the record, and any copies only it needed. The documents' own versions stay. */
+  async deleteProjectVersion(projectId: string, versionId: string) {
+    await enqueueFileTask(async () => {
+      const ref = projectRef(projectId);
+      const store = versions();
+      const all = await store.listProjectVersions(ref);
+      await store.removeProjectVersion(ref, versionId);
+      const stillUsed = new Set(all.filter((v) => v.id !== versionId).flatMap((v) => v.entries).map((e) => e.versionId));
+      for (const entry of all.find((v) => v.id === versionId)?.entries ?? []) {
+        if (!stillUsed.has(entry.versionId)) await store.removeKeptCopy(ref, entry.versionId).catch(() => {});
+      }
+    });
+  },
+
+  /** What restoring a project version would do. Nothing changes. */
+  async previewProjectRestore(projectId: string, versionId: string): Promise<RestoreItem[]> {
+    const version = (await actions.listProjectVersions(projectId)).find((v) => v.id === versionId);
+    if (!version) throw new Error('This project version could not be found.');
+    return planFor(version);
+  },
+
+  /**
+   * Restores the chosen documents, given by their history IDs, to a project
+   * version. What they say now is kept first as a project version of its own,
+   * which is what undoing restores, so if that can't be saved nothing changes.
+   * Word counts follow the text, and today's total and each document's log don't.
+   */
+  async restoreProjectVersion(projectId: string, versionId: string, historyIds: string[]) {
+    const version = (await actions.listProjectVersions(projectId)).find((v) => v.id === versionId);
+    if (!version) throw new Error('This project version could not be found.');
+    const chosen = new Set(historyIds);
+    const plan = await planFor(version);
+    const changing = plan.filter((i): i is Extract<RestoreItem, { kind: 'change' }> => i.kind === 'change' && chosen.has(i.historyId));
+    const comingBack = plan.filter((i): i is Extract<RestoreItem, { kind: 'bringBack' }> => i.kind === 'bringBack' && chosen.has(i.historyId));
+    const before = changing.length
+      ? await actions.saveProjectVersion(projectId, { name: nameBeforeRestoring(version), note: '' }, { beforeRestore: true, docIds: changing.map((i) => i.docId) })
+      : null;
+    for (const item of changing) {
+      const doc = state.docs[item.docId];
+      if (doc) putDoc({ ...doc, content: item.content, wordCount: item.to, updatedAt: Date.now() });
+    }
+    const failed: string[] = [];
+    let broughtBack = 0;
+    for (const item of comingBack) {
+      try {
+        const id = await actions.createDoc(item.title, item.content, item.to, projectId);
+        // The same history, so the versions that point at it still find their way here.
+        updateDoc(id, { historyId: item.historyId });
+        broughtBack += 1;
+      } catch {
+        failed.push(item.title);
+      }
+    }
+    return { restored: changing.length, broughtBack, failed, before };
+  },
+
+  /** The names of the project versions that point at a document's version. */
+  async projectVersionsUsing(versionId: string): Promise<string[]> {
+    const names: string[] = [];
+    if (!canStoreVersions()) return names;
+    await enqueueFileTask(async () => {
+      for (const project of Object.values(state.projects)) {
+        if (project.status === 'missing' || (desktop && !project.dirPath)) continue;
+        for (const v of await versions().listProjectVersions(projectRef(project.id))) {
+          if (v.entries.some((e) => e.versionId === versionId)) names.push(projectVersionLabel(v));
+        }
+      }
+    });
+    return names;
+  },
+
   /** Resets a doc's baseline word count without touching daily totals. */
   rebaseline(id: string, wordCount: number) {
     const doc = state.docs[id];
@@ -816,6 +1017,7 @@ export const actions = {
   /** Removes a document. On desktop its file goes to the Recycle Bin. */
   async deleteDoc(id: string) {
     const doc = state.docs[id];
+    await keepForProjectVersions(doc);
     if (desktop && doc?.filePath) {
       const filePath = doc.filePath;
       await enqueueFileTask(() => desktop!.trashDoc(filePath));
@@ -941,6 +1143,8 @@ export const actions = {
     const docs = Object.values(state.docs).filter((d) => d.projectId === id);
     if (keepDocs) {
       for (const doc of docs) await actions.moveDocToProject(doc.id, null);
+    } else {
+      for (const doc of docs) await keepForProjectVersions(doc, id);
     }
     const dir = project.dirPath;
     if (dir) {
@@ -952,6 +1156,7 @@ export const actions = {
         forgetDoc(d.id);
       });
     }
+    if (!desktop && canStoreVersions()) await versions().removeProjectHistory({ projectId: id }).catch(() => {});
     forgetProject(id);
   },
 

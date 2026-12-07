@@ -223,19 +223,19 @@ export function recoveryPointsToThin(versions: VersionMeta[], now = Date.now()):
 
 // ---------- lists ----------
 
-export const newestFirst = (a: VersionMeta, b: VersionMeta) => b.createdAt - a.createdAt;
+export const newestFirst = (a: { createdAt: number }, b: { createdAt: number }) => b.createdAt - a.createdAt;
 
-export const isLive = (v: VersionMeta) => v.deletedAt === undefined;
+export const isLive = (v: { deletedAt?: number }) => v.deletedAt === undefined;
 
 /** Drops tombstones that have been kept for long enough. */
-export const withoutExpired = (versions: VersionMeta[], now = Date.now()) =>
+export const withoutExpired = <T extends { deletedAt?: number }>(versions: T[], now = Date.now()) =>
   versions.filter((v) => v.deletedAt === undefined || now - v.deletedAt < TOMBSTONE_MS);
 
 /** Turns a record into its tombstone. */
-export const toTombstone = (v: VersionMeta, now = Date.now()): VersionMeta => ({ ...v, deletedAt: now, updatedAt: now });
+export const toTombstone = <T extends { deletedAt?: number; updatedAt: number }>(v: T, now = Date.now()): T => ({ ...v, deletedAt: now, updatedAt: now });
 
 /** Does a saved version already use this name? Names may repeat; the dialog just says so. */
-export const nameInUse = (versions: VersionMeta[], name: string) => {
+export const nameInUse = (versions: Pick<VersionMeta, 'kind' | 'name'>[], name: string) => {
   const wanted = name.trim().toLowerCase();
   return !!wanted && versions.some((v) => v.kind === 'saved' && v.name.trim().toLowerCase() === wanted);
 };
