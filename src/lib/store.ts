@@ -26,6 +26,9 @@ import {
  */
 export type DocStatus = 'ready' | 'loading' | 'missing';
 
+/** Whether a document's latest text has reached its storage. See getSaveState. */
+export type SaveState = 'saved' | 'saving' | 'failed';
+
 export interface WritingDoc {
   id: string;
   title: string;
@@ -38,6 +41,11 @@ export interface WritingDoc {
   /** Desktop only: the file name was chosen by the app, so it follows the title when renamed. */
   autoNamed?: boolean;
   status?: DocStatus;
+  /**
+   * Desktop: the file is there but can't be read, and why. Its status is 'missing' too, as
+   * everything that keeps away from a missing file should keep away from this one.
+   */
+  unreadable?: string;
   /** The project this document belongs to, if any. */
   projectId?: string | null;
   /** The line that marks a scene break in this document, for composing. See matchesSceneMarker. */
@@ -124,6 +132,8 @@ export interface AppState {
   storageError: string | null;
   /** The browser hasn't agreed to keep this site's data, and the writer hasn't closed the warning. */
   storageAtRisk: boolean;
+  /** What couldn't be read from storage and was set aside, in words, for the writer. */
+  recoveredData: string[];
 }
 
 export const DEFAULT_GOAL = 50000;
@@ -134,6 +144,8 @@ const PROJECT_PREFIX = `${PREFIX}project:`;
 const DOC_LOG_KEY = `${PREFIX}doclog`;
 const DAILY_KEY = `${PREFIX}daily`;
 const SETTINGS_KEY = `${PREFIX}settings`;
+/** Where stored data that can't be read is moved to, rather than being overwritten. */
+const CORRUPT_PREFIX = `${PREFIX}corrupt:`;
 
 const DEFAULT_SETTINGS: Settings = {
   goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null, theme: null,
@@ -148,7 +160,7 @@ const DEFAULT_SETTINGS: Settings = {
 
 /** Saved settings, with anything missing filled in and custom formats checked. */
 function loadSettings(): Settings {
-  const saved = { ...DEFAULT_SETTINGS, ...readJSON<Partial<Settings>>(SETTINGS_KEY) };
+  const saved = { ...DEFAULT_SETTINGS, ...readStored<Partial<Settings>>(SETTINGS_KEY, isPlainObject, 'your settings') };
   const formats = Array.isArray(saved.customFormats) ? saved.customFormats : [];
   return {
     ...saved,
@@ -160,32 +172,83 @@ function loadSettings(): Settings {
   };
 }
 
-function readJSON<T>(key: string): T | null {
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isDayCounts = (value: unknown) => isPlainObject(value) && Object.values(value).every(Number.isFinite);
+const isDocLog = (value: unknown) => isPlainObject(value) && Object.values(value).every((entry) => isPlainObject(entry) && isDayCounts(entry.days));
+const hasId = (value: unknown): value is Record<string, unknown> => isPlainObject(value) && typeof value.id === 'string' && !!value.id;
+/** A desktop list entry has no content, as that's in its file. Anything else without a document in it has lost its text. */
+const isStoredDoc = (value: unknown) =>
+  hasId(value) && (typeof value.filePath === 'string' || (isPlainObject(value.content) && value.content.type === 'doc'));
+
+/** What's been set aside since the writer last closed the notice. */
+const setAsideData = new Set<string>();
+/** Unreadable data there was no room to copy. It stays where it is, so nothing may write over it. */
+const protectedKeys = new Set<string>();
+let started = false;
+
+/**
+ * Moves stored data that can't be read out of the way, so that the next save doesn't
+ * replace it with an empty record and the writer can be told. It may still be repairable.
+ */
+function setAside(key: string, raw: string, description: string) {
+  setAsideData.add(description);
   try {
-    const raw = localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
+    localStorage.setItem(`${CORRUPT_PREFIX}${Date.now()}:${key}`, raw);
+    localStorage.removeItem(key);
+    protectedKeys.delete(key);
   } catch {
-    return null;
+    protectedKeys.add(key);
   }
+  if (started) setState({ recoveredData: [...setAsideData] });
+}
+
+/** Reads a stored value, or gives null if there's none or it isn't what it should be. */
+function readStored<T>(key: string, isValid: (value: unknown) => boolean, description: string): T | null {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(key);
+  } catch {
+    return null; // Storage unavailable (private mode etc.), which is no sign of damage.
+  }
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (isValid(value)) return value as T;
+  } catch { /* set aside below */ }
+  setAside(key, raw, description);
+  return null;
+}
+
+const readDaily = () => readStored<Record<DayKey, number>>(DAILY_KEY, isDayCounts, 'your daily word counts');
+const readDocLog = () => readStored<Record<string, DocLog>>(DOC_LOG_KEY, isDocLog, 'your word counts per document');
+
+function readDocEntry(key: string): WritingDoc | null {
+  const doc = readStored<WritingDoc>(key, isStoredDoc, 'a document');
+  if (!doc) return null;
+  // Desktop list entries carry no content; it's read from the file by initDesktop().
+  return doc.filePath ? { ...doc, content: EMPTY_DOC, status: 'loading' } : { ...doc, status: 'ready' };
+}
+
+function readProjectEntry(key: string): Project | null {
+  const project = readStored<Project>(key, hasId, 'a project');
+  return project && { ...project, status: project.dirPath ? 'loading' : 'ready' };
 }
 
 function load(): AppState {
   const docs: Record<string, WritingDoc> = {};
   const projects: Record<string, Project> = {};
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
+    // Listed first, as setting something aside changes the keys.
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const key of keys) {
       if (key?.startsWith(PROJECT_PREFIX)) {
-        const project = readJSON<Project>(key);
-        if (project?.id) projects[project.id] = { ...project, status: project.dirPath ? 'loading' : 'ready' };
+        const project = readProjectEntry(key);
+        if (project) projects[project.id] = project;
+      } else if (key?.startsWith(DOC_PREFIX)) {
+        const doc = readDocEntry(key);
+        if (doc) docs[doc.id] = doc;
       }
-      if (!key?.startsWith(DOC_PREFIX)) continue;
-      const doc = readJSON<WritingDoc>(key);
-      if (!doc?.id) continue;
-      // Desktop list entries carry no content; it's read from the file by initDesktop().
-      docs[doc.id] = doc.filePath
-        ? { ...doc, content: EMPTY_DOC, status: 'loading' }
-        : { ...doc, status: 'ready' };
     }
   } catch {
     // Storage unavailable (private mode etc.): start empty.
@@ -193,15 +256,17 @@ function load(): AppState {
   return {
     docs,
     projects,
-    docLog: readJSON<Record<string, DocLog>>(DOC_LOG_KEY) ?? {},
-    daily: readJSON<Record<DayKey, number>>(DAILY_KEY) ?? {},
+    docLog: readDocLog() ?? {},
+    daily: readDaily() ?? {},
     settings: loadSettings(),
     storageError: null,
     storageAtRisk: false,
+    recoveredData: [...setAsideData],
   };
 }
 
 let state: AppState = load();
+started = true;
 const listeners = new Set<() => void>();
 
 function setState(next: Partial<AppState>) {
@@ -211,11 +276,14 @@ function setState(next: Partial<AppState>) {
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function write(key: string, value: unknown) {
+/** Gives whether it was stored. If not, the writer has been told. */
+function write(key: string, value: unknown): boolean {
+  if (protectedKeys.has(key)) return false;
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
     if (state.storageError?.includes('browser storage')) setState({ storageError: null });
+    return true;
   } catch (e) {
     setState({
       storageError:
@@ -223,6 +291,7 @@ function write(key: string, value: unknown) {
           ? 'Browser storage is full. Export your work to a file to keep it safe.'
           : 'Could not save to browser storage.',
     });
+    return false;
   }
 }
 
@@ -247,7 +316,9 @@ export const newId = () =>
 function addToToday(delta: number): Record<DayKey, number> {
   if (!delta) return state.daily;
   const key = todayKey();
-  const next = { ...state.daily, [key]: (state.daily[key] ?? 0) + delta };
+  // From storage, not memory: another tab may have added to it a moment ago.
+  const latest = readDaily() ?? state.daily;
+  const next = { ...latest, [key]: (latest[key] ?? 0) + delta };
   write(DAILY_KEY, next);
   return next;
 }
@@ -263,6 +334,32 @@ function addToToday(delta: number): Record<DayKey, number> {
 let fileQueue: Promise<unknown> = Promise.resolve();
 const saveQueued = new Set<string>();
 
+/** Documents whose latest text hasn't reached their storage. The rest are 'saved'. */
+const saveStates = new Map<string, Exclude<SaveState, 'saved'>>();
+const saveListeners = new Set<() => void>();
+
+function setSaveState(id: string, next: SaveState) {
+  if ((saveStates.get(id) ?? 'saved') === next) return;
+  if (next === 'saved') saveStates.delete(id);
+  else saveStates.set(id, next);
+  saveListeners.forEach((l) => l());
+}
+
+/** Whether a document's latest text, as the store was given it, has reached its file or browser storage. */
+export const getSaveState = (id: string): SaveState => saveStates.get(id) ?? 'saved';
+
+export function useSaveState(id: string): SaveState {
+  return useSyncExternalStore(
+    (l) => {
+      saveListeners.add(l);
+      return () => {
+        saveListeners.delete(l);
+      };
+    },
+    () => getSaveState(id),
+  );
+}
+
 function enqueueFileTask<T>(task: () => Promise<T>): Promise<T> {
   const run = fileQueue.then(task);
   fileQueue = run.catch(() => {});
@@ -270,15 +367,24 @@ function enqueueFileTask<T>(task: () => Promise<T>): Promise<T> {
 }
 
 function scheduleFileSave(id: string) {
-  if (!desktop || saveQueued.has(id)) return;
+  if (!desktop) return;
+  setSaveState(id, 'saving');
+  if (saveQueued.has(id)) return;
   saveQueued.add(id);
+  // Another save queued while this one ran has the final say, as it has newer text.
+  const finish = (result: SaveState) => { if (!saveQueued.has(id)) setSaveState(id, result); };
   enqueueFileTask(async () => {
     saveQueued.delete(id);
     const doc = state.docs[id];
-    if (!doc?.filePath || doc.status !== 'ready') return;
-    await desktop!.writeDoc(doc.filePath, serializeDoc(doc));
-    if (state.storageError) setState({ storageError: null });
-  }).catch((e) => setState({ storageError: `Couldn't save "${state.docs[id]?.title}": ${errorText(e)}` }));
+    if (doc?.filePath && doc.status === 'ready') {
+      await desktop!.writeDoc(doc.filePath, serializeDoc(doc));
+      if (state.storageError) setState({ storageError: null });
+    }
+    finish('saved');
+  }).catch((e) => {
+    finish('failed');
+    setState({ storageError: `Couldn't save "${state.docs[id]?.title}": ${errorText(e)}` });
+  });
 }
 
 /** Editors with unsaved changes register a function that saves them now. */
@@ -294,23 +400,28 @@ export function registerFlusher(flush: () => void) {
 /**
  * Saves anything still pending and waits until every document file is written.
  * Used before the desktop window closes or restarts to install an update.
+ * A save that failed earlier gets another try. Whatever still isn't saved at the
+ * end is named in what this gives back, so that nothing closes on it unawares.
  */
-export async function saveEverything() {
+export async function saveEverything(): Promise<string[]> {
   flushers.forEach((flush) => flush());
+  for (const [id, saving] of saveStates) if (saving === 'failed') scheduleFileSave(id);
   // More can be queued while we wait (e.g. a save after a rename), so repeat until it's quiet.
   for (let round = 0; round < 5; round++) {
     const pending = fileQueue;
     await pending;
-    if (pending === fileQueue) return;
+    if (pending === fileQueue) break;
   }
+  return [...saveStates.keys()].flatMap((id) => (state.docs[id] ? [state.docs[id].title] : []));
 }
 
 /** Stores a document: the list entry in localStorage, and (desktop) the content in its file. */
 function putDoc(doc: WritingDoc, extra: Partial<AppState> = {}, { saveFile = true } = {}) {
-  const { status: _status, ...stored } = doc;
-  write(DOC_PREFIX + doc.id, doc.filePath ? { ...stored, content: undefined } : stored);
+  const { status: _status, unreadable: _unreadable, ...stored } = doc;
+  const written = write(DOC_PREFIX + doc.id, doc.filePath ? { ...stored, content: undefined } : stored);
   setState({ docs: { ...state.docs, [doc.id]: doc }, ...extra });
-  if (saveFile && doc.filePath) scheduleFileSave(doc.id);
+  if (!doc.filePath) setSaveState(doc.id, written ? 'saved' : 'failed');
+  else if (saveFile) scheduleFileSave(doc.id);
 }
 
 function updateDoc(id: string, patch: Partial<WritingDoc>, opts?: { saveFile?: boolean }) {
@@ -337,6 +448,9 @@ async function saveDir(projectId?: string | null): Promise<string> {
 async function readDocFile(path: string) {
   return parseDoc(await desktop!.readDoc(path));
 }
+
+/** What a document becomes once its file has been read. */
+const readFromFile = (file: Awaited<ReturnType<typeof readDocFile>>) => ({ ...file, status: 'ready' as const, unreadable: undefined });
 
 const samePath = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
@@ -376,10 +490,12 @@ function writeDocLog(docLog: Record<string, DocLog>) {
 /** Adds words to a document's daily log. */
 function logWords(doc: WritingDoc, credit: number): Record<string, DocLog> {
   if (!credit) return state.docLog;
-  const entry = state.docLog[doc.id] ?? { projectId: doc.projectId ?? null, days: {} };
+  // From storage, not memory: another tab may have added to it a moment ago.
+  const latest = readDocLog() ?? state.docLog;
+  const entry = latest[doc.id] ?? { projectId: doc.projectId ?? null, days: {} };
   const day = todayKey();
   const days = { ...entry.days, [day]: (entry.days[day] ?? 0) + credit };
-  return writeDocLog({ ...state.docLog, [doc.id]: { ...entry, days } });
+  return writeDocLog({ ...latest, [doc.id]: { ...entry, days } });
 }
 
 /** Records which project a document is in, on the document and on its daily log. */
@@ -397,7 +513,7 @@ async function addDocFromFile(path: string): Promise<string> {
   const file = await readDocFile(path);
   if (known) {
     // Re-read it: the file may have been changed or restored since.
-    assignProject(known.id, projectForPath(path), { ...file, status: 'ready' });
+    assignProject(known.id, projectForPath(path), readFromFile(file));
     return known.id;
   }
   const doc: WritingDoc = {
@@ -426,12 +542,14 @@ async function initDesktop() {
   }
   for (const doc of Object.values(state.docs)) {
     if (doc.filePath) {
+      let there = false;
       try {
-        if (!(await desktop!.exists(doc.filePath))) throw new Error('missing');
+        there = await desktop!.exists(doc.filePath);
+        if (!there) throw new Error('missing');
         const file = await readDocFile(doc.filePath);
-        assignProject(doc.id, projectForPath(doc.filePath), { ...file, status: 'ready' });
-      } catch {
-        updateDoc(doc.id, { status: 'missing' }, { saveFile: false });
+        assignProject(doc.id, projectForPath(doc.filePath), readFromFile(file));
+      } catch (e) {
+        updateDoc(doc.id, { status: 'missing', unreadable: there ? errorText(e) : undefined }, { saveFile: false });
       }
     } else {
       try {
@@ -468,12 +586,44 @@ function applyTheme(theme: Theme | null) {
 
 applyTheme(state.settings.theme);
 
+/**
+ * Another tab of the browser app changed the storage they share. This tab catches up, so
+ * that it doesn't show old figures, or write them back. (Two tabs can't edit one document:
+ * see docLock.ts.) The desktop app only ever runs once.
+ */
+function onOtherTabChange(e: StorageEvent) {
+  if (e.storageArea && e.storageArea !== localStorage) return;
+  const { key } = e;
+  if (key === null) setState(load());
+  else if (key === DAILY_KEY) setState({ daily: readDaily() ?? {} });
+  else if (key === DOC_LOG_KEY) setState({ docLog: readDocLog() ?? {} });
+  else if (key === SETTINGS_KEY) {
+    const settings = loadSettings();
+    const newTheme = settings.theme !== state.settings.theme;
+    setState({ settings });
+    if (newTheme) applyTheme(settings.theme);
+  } else if (key.startsWith(DOC_PREFIX)) {
+    const id = key.slice(DOC_PREFIX.length);
+    const { [id]: _old, ...docs } = state.docs;
+    const doc = readDocEntry(key);
+    setState({ docs: doc ? { ...state.docs, [id]: doc } : docs });
+  } else if (key.startsWith(PROJECT_PREFIX)) {
+    const id = key.slice(PROJECT_PREFIX.length);
+    const { [id]: _old, ...projects } = state.projects;
+    const project = readProjectEntry(key);
+    setState({ projects: project ? { ...state.projects, [id]: project } : projects });
+  }
+}
+
+if (!desktop) window.addEventListener('storage', onOtherTabChange);
+
 /** Drops a document from the list (and storage). Its words stay credited to the days they were written. */
 function forgetDoc(id: string) {
   const docs = { ...state.docs };
   delete docs[id];
   write(DOC_PREFIX + id, null);
   setState({ docs });
+  setSaveState(id, 'saved');
   if (state.settings.lastEditedId === id) updateSettings({ lastEditedId: null });
 }
 
@@ -532,6 +682,23 @@ function checkFitsEditor(content: JSONContent) {
   schemaForChecks.nodeFromJSON(content).check();
 }
 let schemaForChecks: ReturnType<typeof getSchema> | undefined;
+
+/**
+ * Why the editor can't show this text, or null if it can. Given something it can't turn
+ * into a document, such as a kind of block from a newer copy of the app, the editor opens
+ * empty, and the next keystroke would save that over the real text. This only asks what
+ * makes it do that: text it can turn into a document but that's slightly out of order
+ * opens as it is, and refusing that would shut the writer out of their work for nothing.
+ */
+export function contentProblem(content: JSONContent): string | null {
+  schemaForChecks ??= getSchema(baseExtensions);
+  try {
+    schemaForChecks.nodeFromJSON(content);
+    return null;
+  } catch (e) {
+    return errorText(e);
+  }
+}
 
 /**
  * Copies out what project versions need of a document that's about to be deleted,
@@ -653,7 +820,7 @@ export const actions = {
   saveContent(id: string, content: JSONContent, wordCount: number, credit: number) {
     const doc = state.docs[id];
     if (!doc) return;
-    const today = state.daily[todayKey()] ?? 0;
+    const today = (readDaily() ?? state.daily)[todayKey()] ?? 0;
     const applied = credit < 0 ? Math.max(credit, -Math.max(0, today)) : credit;
     const daily = addToToday(applied);
     putDoc({ ...doc, content, wordCount, updatedAt: Date.now() }, { daily, docLog: logWords(doc, applied) });
@@ -1065,13 +1232,28 @@ export const actions = {
     return filePath;
   },
 
+  /** Desktop: reads the file of a document that couldn't be read, in case it can be now. */
+  async reopenDoc(id: string) {
+    const path = state.docs[id]?.filePath;
+    if (!path) return;
+    const file = await enqueueFileTask(() => readDocFile(path));
+    assignProject(id, projectForPath(path), readFromFile(file));
+  },
+
+  /** Browser: picks up the latest stored copy of a document, which another tab may have just saved. */
+  refreshDoc(id: string) {
+    if (desktop) return;
+    const doc = readDocEntry(DOC_PREFIX + id);
+    if (doc) setState({ docs: { ...state.docs, [id]: doc } });
+  },
+
   /** Desktop: points a document whose file has moved at its new location. */
   async relocate(id: string): Promise<boolean> {
     if (!desktop) return false;
     const [path] = await desktop.openDocDialog(state.settings.lastDir);
     if (!path) return false;
     const file = await readDocFile(path);
-    assignProject(id, projectForPath(path), { ...file, filePath: path, autoNamed: false, status: 'ready' });
+    assignProject(id, projectForPath(path), { ...readFromFile(file), filePath: path, autoNamed: false });
     updateSettings({ lastDir: dirName(path) });
     return true;
   },
@@ -1243,6 +1425,11 @@ export const actions = {
   dismissStorageWarning(neverAgain = false) {
     setState({ storageAtRisk: false });
     if (neverAgain) updateSettings({ storageWarningHidden: true });
+  },
+
+  dismissRecoveredData() {
+    setAsideData.clear();
+    setState({ recoveredData: [] });
   },
 
   setStorageWarningHidden(storageWarningHidden: boolean) {

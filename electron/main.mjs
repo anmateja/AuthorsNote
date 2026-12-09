@@ -13,10 +13,12 @@ import {
   renameProjectDir, setAsideHistory, setAsideProjectHistory, writeAtomic, writeExportFolder, writeHistoryIndex,
   writeKeptCopy, writeProjectFile, writeProjectHistoryIndex, writeVersionSnapshot,
 } from './files.mjs';
+import { isAppPage } from './navigation.mjs';
 import { setupUpdates } from './updates.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
+const APP_FILE = path.join(here, '..', 'dist', 'index.html');
 const DOC_FILTER = { name: 'AuthorsNote document', extensions: [DOC_EXT] };
 const DATA_FILTER = { name: 'AuthorsNote data', extensions: ['json'] };
 
@@ -92,7 +94,7 @@ function createWindow() {
   });
 
   if (DEV_URL) win.loadURL(DEV_URL);
-  else win.loadFile(path.join(here, '..', 'dist', 'index.html'));
+  else win.loadFile(APP_FILE);
 
   // Links in documents open in the default browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -100,8 +102,8 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
-    const internal = DEV_URL ? url.startsWith(DEV_URL) : url.startsWith('file:');
-    if (!internal) {
+    // Only the app's own page: any other page here would get the file API in preload.cjs.
+    if (!isAppPage(url, { appFile: APP_FILE, devUrl: DEV_URL })) {
       e.preventDefault();
       if (/^https?:/i.test(url)) shell.openExternal(url);
     }
@@ -154,14 +156,13 @@ function createWindow() {
   // Before the window closes (Exit, the X button, or installing an update),
   // ask the page to finish saving and wait for the files to be written.
   // Otherwise the app could quit while the last autosave is still on its way
-  // to disk. If the page doesn't answer within 5 seconds, close anyway.
+  // to disk. If that fails or takes too long, the writer decides what happens.
   closeApproved = false;
   win.on('close', (e) => {
     if (closeApproved) return;
     e.preventDefault();
-    if (closeTimer) return; // already waiting for the page
-    win?.webContents.send('prepare-close');
-    closeTimer = setTimeout(approveClose, 5000);
+    if (closeTimer || closePrompt) return; // already waiting for the page, or the writer
+    askPageToSave();
   });
   win.on('closed', () => { win = null; });
 }
@@ -169,6 +170,57 @@ function createWindow() {
 let closeApproved = false;
 /** @type {NodeJS.Timeout | undefined} */
 let closeTimer;
+/** Closes the question below, if it's showing. @type {AbortController | undefined} */
+let closePrompt;
+const CLOSE_WAIT_MS = 5000;
+
+function askPageToSave() {
+  win?.webContents.send('prepare-close');
+  closeTimer = setTimeout(() => {
+    closeTimer = undefined;
+    askBeforeClosing('AuthorsNote is still saving.', 'If you close it now, your latest changes may be lost.');
+  }, CLOSE_WAIT_MS);
+}
+
+/** The document files aren't known to be safe, so closing is up to the writer. */
+async function askBeforeClosing(message, detail) {
+  if (!win) return;
+  const asking = new AbortController();
+  closePrompt = asking;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning',
+    title: 'AuthorsNote',
+    message,
+    detail,
+    buttons: ['Try again', 'Keep AuthorsNote open', 'Close anyway'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true,
+    signal: asking.signal,
+  });
+  if (closePrompt === asking) closePrompt = undefined;
+  if (asking.signal.aborted) return;
+  if (response === 0) askPageToSave();
+  else if (response === 2) approveClose();
+}
+
+/** The page has finished saving, apart from any documents it names. */
+function pageFinishedSaving(unsaved) {
+  clearTimeout(closeTimer);
+  closeTimer = undefined;
+  closePrompt?.abort();
+  closePrompt = undefined;
+  const titles = Array.isArray(unsaved) ? unsaved.filter((title) => typeof title === 'string') : [];
+  if (!titles.length) {
+    approveClose();
+    return;
+  }
+  askBeforeClosing(
+    `AuthorsNote couldn't save ${titles.length === 1 ? `"${titles[0]}"` : `${titles.length} documents`}.`,
+    `${titles.length === 1 ? '' : `${titles.join(', ')}\n\n`}If you close it now, your latest changes will be lost. Check that the disk has space and the file isn't open in another program, then try again.`,
+  );
+}
+
 function approveClose() {
   clearTimeout(closeTimer);
   closeTimer = undefined;
@@ -431,8 +483,7 @@ function registerIpc() {
     await fs.writeFile(themeFile(), JSON.stringify({ theme })).catch(() => {});
   });
 
-  /** The page has saved everything; the window may close now. */
-  handle('readyToClose', async () => approveClose());
+  handle('readyToClose', async (unsaved) => pageFinishedSaving(unsaved));
 
   handle('takePendingOpens', async () => {
     const paths = pendingOpens;

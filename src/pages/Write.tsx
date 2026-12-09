@@ -26,7 +26,8 @@ import { countWords, countWordsInNode } from '../lib/wordcount';
 import { takeFromCompose } from '../lib/compose';
 import { CreditTracker, isDeletionToKeep, KeepCreditDelete, restoreContent } from '../lib/credit';
 import { FindReplace, getFind, setFind } from '../lib/findReplace';
-import { actions, getState, goalFor, registerFlusher, useAppState, type WritingDoc } from '../lib/store';
+import { actions, contentProblem, getSaveState, getState, goalFor, registerFlusher, useAppState, useSaveState, type WritingDoc } from '../lib/store';
+import { useDocLock } from '../lib/docLock';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
 import { desktop, fileName, isDesktop } from '../lib/desktop';
 import { ESC_OVERLAYS, FOCUS_SHORTCUT, typewriterDelta } from '../lib/focusMode';
@@ -108,7 +109,7 @@ function Workspace({ docs }: { docs: WritingDoc[] }) {
               {doc.status === 'loading' ? (
                 <p className="muted pane-loading">Opening {doc.title}…</p>
               ) : (
-                <DocEditor
+                <DocPane
                   doc={doc}
                   active={active === doc.id}
                   partnerId={split ? docs[1 - i].id : null}
@@ -133,10 +134,75 @@ function Workspace({ docs }: { docs: WritingDoc[] }) {
   );
 }
 
-/** Desktop: the document's file was moved, renamed or deleted outside the app. */
+/** One side of the page: the editor, once it's safe to open one. */
+function DocPane(props: Parameters<typeof DocEditor>[0]) {
+  const { doc } = props;
+  const lock = useDocLock(doc.id);
+  if (lock === 'checking') return <p className="muted pane-loading">Opening {doc.title}…</p>;
+  if (lock === 'elsewhere') {
+    return (
+      <div className="page">
+        <div className="card">
+          <h1 className="page-title">"{doc.title}" is open in another tab</h1>
+          <p className="muted">
+            It will open here as soon as you close it there. Keeping it to one tab at a time stops the two
+            overwriting each other's work.
+          </p>
+          <Link className="btn" to="/">Back to home</Link>
+        </div>
+      </div>
+    );
+  }
+  return <CheckedEditor {...props} />;
+}
+
+/** Won't open an editor on text it would show as an empty page, as saving that would lose the real text. */
+function CheckedEditor(props: Parameters<typeof DocEditor>[0]) {
+  const { doc } = props;
+  // Only as it opens: from then on, the text comes from the editor itself.
+  const [problem] = useState(() => contentProblem(doc.content));
+  if (!problem) return <DocEditor {...props} />;
+  return (
+    <div className="page">
+      <div className="card">
+        <h1 className="page-title">Can't open "{doc.title}"</h1>
+        <p className="muted">
+          It holds something this copy of AuthorsNote doesn't understand, perhaps because it was saved by a newer
+          copy. It hasn't been changed. If there's an update, try again after installing it.
+        </p>
+        <Link className="btn" to="/">Back to home</Link>
+      </div>
+    </div>
+  );
+}
+
+/** Desktop: the document's file was moved, renamed or deleted outside the app, or can't be read. */
 function MissingFile({ doc }: { doc: WritingDoc }) {
   const navigate = useNavigate();
   const report = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
+  if (doc.unreadable) {
+    return (
+      <div className="page">
+        <div className="card">
+          <h1 className="page-title">Can't open "{doc.title}"</h1>
+          <p className="muted">The file is there, but it couldn't be read. It hasn't been changed.</p>
+          <p className="muted">{doc.unreadable}</p>
+          <div className="path-box"><Icon name="file" /> <span>{doc.filePath}</span></div>
+          <div className="setting-actions">
+            <button className="btn primary" onClick={() => actions.reopenDoc(doc.id).catch(report)}>Try again</button>
+            <button
+              className="btn"
+              onClick={() => {
+                if (confirm(`Remove "${doc.title}" from your document list? The file stays where it is.`)) actions.removeFromList(doc.id).then(() => navigate('/'), report);
+              }}
+            >
+              Remove from list
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="page">
       <div className="card">
@@ -182,6 +248,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   const location = useLocation();
   const [notice, setNotice] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
   const [saved, setSaved] = useState(true);
+  const saveState = useSaveState(doc.id);
   const [findOpened, setFindOpened] = useState(0); // 0 is closed; goes up each time it's asked for
   const timer = useRef<number | undefined>(undefined);
   const editorRef = useRef<Editor | null>(null);
@@ -278,7 +345,11 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   useEffect(() => { if (active) actions.markOpened(doc.id); }, [active, doc.id]);
 
   useEffect(() => {
-    const onUnload = () => { if (timer.current !== undefined) flush(); };
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (timer.current !== undefined) flush();
+      // Has the browser ask before leaving. The desktop app asks in its own way, and this would stop it closing.
+      if (!desktop && getSaveState(doc.id) === 'failed') e.preventDefault();
+    };
     window.addEventListener('beforeunload', onUnload);
     return () => {
       window.removeEventListener('beforeunload', onUnload);
@@ -579,7 +650,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
         onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); editor?.commands.focus(); } }}
       />
       <span className={`save-state ${saved ? '' : 'pending'}`}>
-        {!saved ? 'Saving…' : doc.filePath ? (
+        {!saved || saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? <span className="save-failed">Not saved</span> : doc.filePath ? (
           <button className="link-btn" title={`${doc.filePath}
 Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
             Saved to {fileName(doc.filePath)}

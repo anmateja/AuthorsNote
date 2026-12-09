@@ -41,7 +41,7 @@ export function DocList({ docs }: { docs: WritingDoc[] }) {
             </span>
           </Link>
           {d.status === 'missing' ? (
-            <span className="badge warning">File not found</span>
+            <span className="badge warning">{d.unreadable ? "Can't be opened" : 'File not found'}</span>
           ) : (
             <span className="doc-meta">{fmtNum(d.wordCount)} words · {timeAgo(d.updatedAt)}</span>
           )}
@@ -143,7 +143,7 @@ function confirmDelete(d: WritingDoc) {
 
 /** Desktop: takes a document off the list, leaving its file alone. */
 function confirmRemove(d: WritingDoc) {
-  const message = d.status === 'missing'
+  const message = d.status === 'missing' && !d.unreadable
     ? `Remove "${d.title}" from your document list? Its file can't be found.`
     : `Remove "${d.title}" from your document list?\n\nThe file stays at:\n${d.filePath}\n\n` +
       'You can open it again any time with Open document.';

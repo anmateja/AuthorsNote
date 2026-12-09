@@ -88,6 +88,8 @@ Some browsers can delete your work, because the documents live in the browser's 
 
 The desktop app keeps documents as files, so none of this applies to it.
 
+A document can be open in only one tab at a time, so two tabs can't overwrite each other's work. In another tab it says it's open elsewhere, and opens there once the first tab closes it. Word counts from every tab add up.
+
 ## Backing up and moving your data
 
 *Settings → Your data* has **Export data** and **Import data**, in both versions.
@@ -291,7 +293,9 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 - `src/lib/metricsData.ts`: the word-count backup file format and the "keep the larger number" merge
 - `src/lib/projectExport.ts`: exporting a whole project as a folder or zip
 - `src/lib/useDocCommands.ts`: new / open / import, shared by buttons and the desktop menu
+- `src/lib/docLock.ts`: keeps a document to one browser tab at a time
 - `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
+- `electron/navigation.mjs`: which pages the desktop window may show
 - `electron/files.mjs`: document and project file operations (plain Node, unit-tested)
 - `electron/updates.mjs`: automatic updates (electron-updater)
 - `electron-builder.config.cjs`: installer, code signing and update-publishing settings
