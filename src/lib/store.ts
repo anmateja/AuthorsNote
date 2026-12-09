@@ -8,7 +8,7 @@ import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
 import { decodeSources, decodeWork, emptyWork, encodeSources, encodeWork, type ComposeSession, type ComposeSource, type ComposeSources, type ComposeWork } from './compose';
 import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject } from './desktop';
 import {
-  decodeSnapshot, describeChange, encodeSnapshot, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
+  decodeSnapshot, describeChange, encodeSnapshot, hashContent, holdsContent, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
 } from './versions';
 import {
   nameBeforeRestoring, planRestore, projectVersionLabel, type PlanDoc, type ProjectVersion, type ProjectVersionEntry, type RestoreItem,
@@ -747,11 +747,11 @@ async function warnIfHistoryLeftBehind(doc: WritingDoc, oldPath: string, newPath
 /** A saved version that already says exactly what the document says, so it needn't be saved again. */
 async function sameSavedVersion(doc: WritingDoc): Promise<VersionMeta | null> {
   if (!doc.historyId) return null;
-  const text = JSON.stringify(doc.content);
+  const hash = await hashContent(doc.content);
+  const readContent = (version: VersionMeta) => actions.readVersion(doc.id, version.id).then((snapshot) => snapshot.content).catch(() => null);
   for (const version of await actions.listVersions(doc.id)) {
     if (version.kind !== 'saved' || version.wordCount !== doc.wordCount) continue;
-    const snapshot = await actions.readVersion(doc.id, version.id).catch(() => null);
-    if (snapshot && JSON.stringify(snapshot.content) === text) return version;
+    if (await holdsContent(version, doc.content, hash, readContent)) return version;
   }
   return null;
 }
@@ -857,10 +857,10 @@ export const actions = {
       const existing = await store.list(ref);
       // An unreadable earlier version only costs this entry its description.
       const read = (v: VersionMeta) => store.getSnapshot(ref, v.id).then(decodeSnapshot).catch(() => null);
+      const contentHash = await hashContent(content);
       if (kind === 'recovery') {
-        const text = JSON.stringify(content);
         for (const v of existing.filter((e) => e.wordCount === wordCount)) {
-          if (JSON.stringify((await read(v))?.content) === text) return null;
+          if (await holdsContent(v, content, contentHash, async (version) => (await read(version))?.content)) return null;
         }
       }
       // An entry describes the change since the one before it in its list, so a
@@ -882,6 +882,7 @@ export const actions = {
         wordDelta: latest ? wordCount - latest.wordCount : null,
         ...describeChange(previous?.content ?? null, content),
         bytes: snapshot.length,
+        ...(contentHash && { contentHash }),
         createdAt: now,
         updatedAt: now,
       };

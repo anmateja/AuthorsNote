@@ -56,6 +56,12 @@ export interface VersionMeta {
   excerptRemoved: boolean;
   /** The size of the compressed snapshot. */
   bytes?: number;
+  /**
+   * Identifies the text, so finding a duplicate needn't open the snapshot. Older records
+   * have none, and where hashing isn't available neither do new ones, so it's only a shortcut.
+   * Older copies of the app ignore it, so the schema version stays the same.
+   */
+  contentHash?: string;
   /** Times are UTC, in milliseconds since 1970, like the rest of the app. */
   createdAt: number;
   updatedAt: number;
@@ -112,6 +118,23 @@ export async function decodeSnapshot(bytes: Uint8Array): Promise<Snapshot> {
     throw new Error('This version was saved by a newer copy of AuthorsNote. Update the app to open it.');
   }
   return { schemaVersion: snapshot.schemaVersion, title: snapshot.title ?? '', content: snapshot.content };
+}
+
+// ---------- comparing text ----------
+
+/** A hash of the text exactly as it's stored. Undefined on an insecure page, where browsers don't offer hashing. */
+export async function hashContent(content: JSONContent): Promise<string | undefined> {
+  if (!globalThis.crypto?.subtle) return undefined;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(content)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Whether a version holds this text, opening its snapshot only if there's no hash to go by. */
+export async function holdsContent(
+  version: VersionMeta, content: JSONContent, hash: string | undefined, readContent: (version: VersionMeta) => Promise<JSONContent | null | undefined>,
+): Promise<boolean> {
+  if (version.contentHash && hash) return version.contentHash === hash;
+  return JSON.stringify(await readContent(version)) === JSON.stringify(content);
 }
 
 // ---------- describing a change ----------
