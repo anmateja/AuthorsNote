@@ -127,6 +127,8 @@ a { color: inherit; }
 main { flex: 1; display: flex; flex-direction: column; }
 .banner { padding: 10px 24px; font-weight: 600; }
 .banner.error { background: var(--danger); color: #fff; }
+.banner.split-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.save-failed { color: var(--danger); font-weight: 600; }
 .banner.update { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--hover); color: var(--text); font-weight: 400; border-bottom: 1px solid var(--border); }
 .banner-actions { display: flex; gap: 6px; }
 

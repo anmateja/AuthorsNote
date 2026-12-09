@@ -6,7 +6,7 @@ import { Project } from './pages/Project';
 import { Settings } from './pages/Settings';
 import { Write } from './pages/Write';
 import { Icon } from './components/Icon';
-import { saveEverything, useAppState } from './lib/store';
+import { actions, saveEverything, useAppState } from './lib/store';
 import { StorageWarning } from './components/StorageWarning';
 import { UpdateBanner } from './components/UpdateBanner';
 import { desktop } from './lib/desktop';
@@ -35,7 +35,7 @@ function useDesktopIntegration() {
     const offOpen = desktop.onOpenPath((path) => commands.openPaths([path]).catch(report));
     // The window is closing: finish saving first, then let it close.
     const offClose = desktop.onPrepareClose(() => {
-      saveEverything().finally(() => desktop!.readyToClose());
+      saveEverything().then((unsaved) => desktop!.readyToClose(unsaved));
     });
     // Files double-clicked in Explorer before the window was ready.
     desktop.takePendingOpens().then((paths) => commands.openPaths(paths)).catch(report);
@@ -48,7 +48,7 @@ function useDesktopIntegration() {
 }
 
 function Layout() {
-  const { settings, docs, storageError, storageAtRisk } = useAppState();
+  const { settings, docs, storageError, storageAtRisk, recoveredData } = useAppState();
   const { newDoc } = useDocCommands();
   const lastId = settings.lastEditedId && docs[settings.lastEditedId] ? settings.lastEditedId : null;
   useDesktopIntegration();
@@ -68,6 +68,15 @@ function Layout() {
         </nav>
       </header>
       {storageError && <div className="banner error" role="alert">{storageError}</div>}
+      {recoveredData.length > 0 && (
+        <div className="banner error split-banner" role="alert">
+          <span>
+            Some saved data couldn't be read: {recoveredData.join(', ')}. The app is carrying on without it. A copy
+            has been kept in its storage, so it may still be possible to recover it.
+          </span>
+          <button className="btn small" onClick={actions.dismissRecoveredData}>Close</button>
+        </div>
+      )}
       {desktop && <UpdateBanner />}
       {storageAtRisk && !settings.storageWarningHidden && <StorageWarning />}
       <main>

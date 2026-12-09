@@ -29,8 +29,9 @@ export function useUpdateStatus(): UpdateStatus | null {
 
 export const checkForUpdates = () => desktop!.checkForUpdates().then(set);
 
-/** Saves every open document, then quits and runs the downloaded installer. */
+/** Saves every open document, then quits and runs the downloaded installer. It won't restart on unsaved work. */
 export async function restartToUpdate() {
-  await saveEverything();
+  const unsaved = await saveEverything();
+  if (unsaved.length) throw new Error(`These documents couldn't be saved, so the app hasn't restarted: ${unsaved.join(', ')}`);
   await desktop!.installUpdate();
 }

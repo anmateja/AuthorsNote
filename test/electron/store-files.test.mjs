@@ -443,3 +443,137 @@ describe('recovery points on real files', () => {
     expect(fs.readdirSync(historyDir(pathOf(b))).filter((f) => f.endsWith('.gz'))).toEqual([]);
   });
 });
+
+describe('a file this copy of the app cannot read', () => {
+  /** A document in the list, whose file has just been replaced as `file`. Then the app starts. */
+  async function restartWith(makeFile) {
+    const id = await store.actions.createDoc('Chapter', paragraph('old'));
+    await store.saveEverything();
+    const { filePath } = store.getState().docs[id];
+    const raw = makeFile(onDisk(filePath));
+    fs.writeFileSync(filePath, raw);
+    vi.resetModules();
+    store = await import('../../src/lib/store');
+    await vi.waitFor(() => expect(store.getState().docs[id].status).not.toBe('loading'));
+    return { id, filePath, raw };
+  }
+
+  it('from a newer version is marked unreadable, not missing, and never written to', async () => {
+    const { id, filePath, raw } = await restartWith((doc) => JSON.stringify({ ...doc, version: 2 }));
+    const doc = store.getState().docs[id];
+    expect(doc.status).toBe('missing');
+    expect(doc.unreadable).toMatch(/newer/);
+    store.actions.setSceneMarker(id, '***');
+    await store.saveEverything();
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(raw);
+  });
+
+  it('that is damaged is marked unreadable, and left as it is', async () => {
+    const { id, filePath, raw } = await restartWith(() => '{ "format": "nanowriter", "content": ');
+    expect(store.getState().docs[id].unreadable).toBeTruthy();
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(raw);
+  });
+
+  it('that has gone is still just missing', async () => {
+    const id = await store.actions.createDoc('Chapter', paragraph('old'));
+    await store.saveEverything();
+    fs.rmSync(store.getState().docs[id].filePath);
+    vi.resetModules();
+    store = await import('../../src/lib/store');
+    await vi.waitFor(() => expect(store.getState().docs[id].status).toBe('missing'));
+    expect(store.getState().docs[id].unreadable).toBeUndefined();
+  });
+
+  it('can be tried again, once it can be read', async () => {
+    const { id, filePath } = await restartWith((doc) => JSON.stringify({ ...doc, version: 2 }));
+    await expect(store.actions.reopenDoc(id)).rejects.toThrow(/newer/);
+    expect(store.getState().docs[id].status).toBe('missing');
+    fs.writeFileSync(filePath, JSON.stringify({ ...onDisk(filePath), version: 1 }));
+    await store.actions.reopenDoc(id);
+    expect(store.getState().docs[id].status).toBe('ready');
+    expect(store.getState().docs[id].unreadable).toBeUndefined();
+  });
+
+  it("isn't added to the list when it's opened", async () => {
+    const file = path.join(dir, 'Future.nwd');
+    fs.writeFileSync(file, JSON.stringify({ format: 'nanowriter', version: 2, title: 'Future', content: paragraph('x') }));
+    await expect(store.actions.openPaths([file])).rejects.toThrow(/newer/);
+    expect(Object.values(store.getState().docs).some((d) => d.title === 'Future')).toBe(false);
+  });
+
+  it("a project from a newer version isn't opened", async () => {
+    const folder = path.join(dir, 'Future project');
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, 'project.json'), JSON.stringify({ format: 'nanowriter-project', version: 2, id: 'p', name: 'Future' }));
+    window.desktop.pickFolder = async () => folder;
+    await expect(store.actions.openProjectFolder()).rejects.toThrow(/newer/);
+    expect(store.getState().projects.p).toBeUndefined();
+  });
+});
+
+describe('a save that fails', () => {
+  const failWrites = (error = 'disk full') => vi.spyOn(window.desktop, 'writeDoc').mockRejectedValue(new Error(error));
+
+  it('says saving until the file is written, then saved', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    store.actions.saveContent(id, paragraph('words'), 1, 1);
+    expect(store.getSaveState(id)).toBe('saving');
+    expect(await store.saveEverything()).toEqual([]);
+    expect(store.getSaveState(id)).toBe('saved');
+  });
+
+  it('says it failed, and names the document for whoever is closing the app', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    failWrites();
+    store.actions.saveContent(id, paragraph('words'), 1, 1);
+    expect(await store.saveEverything()).toEqual(['Chapter']);
+    expect(store.getSaveState(id)).toBe('failed');
+    expect(store.getState().storageError).toContain('disk full');
+  });
+
+  it('is tried again before closing, and that can put it right', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    const writes = failWrites();
+    store.actions.saveContent(id, paragraph('words'), 1, 1);
+    await store.saveEverything();
+    writes.mockRestore();
+    expect(await store.saveEverything()).toEqual([]);
+    expect(store.getSaveState(id)).toBe('saved');
+    expect(textIn(store.getState().docs[id].filePath)).toContain('words');
+  });
+
+  it('leaves other documents saved', async () => {
+    const good = await store.actions.createDoc('Good');
+    const bad = await store.actions.createDoc('Bad');
+    const real = window.desktop.writeDoc;
+    vi.spyOn(window.desktop, 'writeDoc').mockImplementation((file, data) => (
+      file.includes('Bad') ? Promise.reject(new Error('locked')) : real(file, data)
+    ));
+    store.actions.saveContent(good, paragraph('fine'), 1, 1);
+    store.actions.saveContent(bad, paragraph('stuck'), 1, 1);
+    expect(await store.saveEverything()).toEqual(['Bad']);
+    expect(store.getSaveState(good)).toBe('saved');
+  });
+
+  it('forgets a document that has been removed from the list', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    const writes = failWrites();
+    store.actions.saveContent(id, paragraph('words'), 1, 1);
+    await store.saveEverything();
+    writes.mockRestore();
+    await store.actions.removeFromList(id);
+    expect(await store.saveEverything()).toEqual([]);
+  });
+
+  it("doesn't restart to install an update", async () => {
+    const id = await store.actions.createDoc('Chapter');
+    failWrites();
+    store.actions.saveContent(id, paragraph('words'), 1, 1);
+    window.desktop.installUpdate = vi.fn(async () => {});
+    window.desktop.onUpdateStatus = () => () => {};
+    window.desktop.getUpdateStatus = async () => ({ state: 'ready', currentVersion: '1', version: '2' });
+    const { restartToUpdate } = await import('../../src/lib/updates');
+    await expect(restartToUpdate()).rejects.toThrow(/Chapter/);
+    expect(window.desktop.installUpdate).not.toHaveBeenCalled();
+  });
+});
