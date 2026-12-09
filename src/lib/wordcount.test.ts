@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { countWords, countWordsInJSON, countWordsInNode, jsonToPlainText } from './wordcount';
 import { htmlToJSON } from './extensions';
 import { Schema } from '@tiptap/pm/model';
+import { getSchema, type JSONContent } from '@tiptap/core';
+import { baseExtensions } from './extensions';
+import { ferry1, ferry2 } from '../../test/fixtures/ferry';
+import longestNight from '../../test/fixtures/longest-night.json';
 
 describe('countWords', () => {
   it.each([
@@ -56,5 +60,47 @@ describe('countWordsInNode', () => {
       schema.node('paragraph', null, [schema.text('three')]),
     ]);
     expect(countWordsInNode(node)).toBe(countWordsInJSON(node.toJSON()));
+  });
+});
+
+describe('the two ways of counting a document', () => {
+  const text = (words: string): JSONContent => ({ type: 'text', text: words });
+  const para = (words: string): JSONContent => ({ type: 'paragraph', content: [text(words)] });
+  const doc = (content: JSONContent[]): JSONContent => ({ type: 'doc', content });
+  /** Every kind of block the editor has, each ending right against the next. */
+  const everyBlock = doc([
+    { type: 'heading', attrs: { level: 1 }, content: [text('heading words')] },
+    para('paragraph'),
+    { type: 'paragraph', content: [text('before'), { type: 'hardBreak' }, text('after')] },
+    { type: 'blockquote', content: [para('quoted'), para('lines')] },
+    { type: 'codeBlock', content: [text('code')] },
+    { type: 'horizontalRule' },
+    { type: 'bulletList', content: [{ type: 'listItem', content: [para('first')] }, { type: 'listItem', content: [para('second')] }] },
+    { type: 'orderedList', content: [{ type: 'listItem', content: [para('third')] }] },
+    { type: 'table', content: [{ type: 'tableRow', content: [
+      { type: 'tableHeader', content: [para('head')] },
+      { type: 'tableCell', content: [para('cell')] },
+    ] }] },
+    { type: 'chat', content: [
+      { type: 'chatMessage', content: [text('hello')] },
+      { type: 'chatMessage', content: [text('there')] },
+    ] },
+    para('end'),
+  ]);
+
+  const schema = getSchema(baseExtensions);
+
+  it.each<[string, JSONContent]>([
+    ['every kind of block', everyBlock],
+    ['the Ferry draft 1', doc(ferry1)],
+    ['the Ferry draft 2', doc(ferry2)],
+    ['the Longest Night draft 1', doc(longestNight.draft1 as JSONContent[])],
+    ['the Longest Night draft 2', doc(longestNight.draft2 as JSONContent[])],
+  ])('agree on %s', (_name, json) => {
+    expect(countWordsInJSON(json)).toBe(countWordsInNode(schema.nodeFromJSON(json)));
+  });
+
+  it('count the expected words across every kind of block', () => {
+    expect(countWordsInJSON(everyBlock)).toBe(16);
   });
 });
