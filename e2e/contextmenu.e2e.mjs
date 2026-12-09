@@ -80,7 +80,12 @@ try {
 
   // 2. Misspelled word: suggestions first, then edit commands, every time.
   p = await wordPoint('teh');
-  m = await rightClick(p.x, p.y);
+  // On a new machine the spell checker has to download its dictionary first, so this gives it time.
+  for (let tries = 0; tries < 40; tries++) {
+    m = await rightClick(p.x, p.y);
+    if (m?.includes('the')) break;
+    await wait(500);
+  }
   check('misspelled word: suggestions + Add to dictionary', m?.includes('the') && m.includes('Add to dictionary'), JSON.stringify(m));
   check('…then Cut / Copy / Paste', m?.join().includes('cut,copy,paste'));
   m = await rightClick(p.x, p.y);
