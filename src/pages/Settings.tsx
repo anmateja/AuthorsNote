@@ -7,6 +7,7 @@ import { VersionHistorySetting } from '../components/VersionHistorySetting';
 import { UpdatesSetting } from '../components/UpdatesSetting';
 import { AboutSetting } from '../components/AboutSetting';
 import { BrowserSetting } from '../components/BrowserSetting';
+import { SpellingSetting } from '../components/SpellingSetting';
 import { CustomFormatDialog } from '../components/CustomFormatDialog';
 import { summarize } from '../components/FormatMenu';
 import { newCustomFormat, type CustomFormat } from '../lib/docFormats';
@@ -140,6 +141,8 @@ export function Settings() {
           </p>
         )}
       </section>
+
+      {isDesktop && <SpellingSetting />}
 
       <VersionHistorySetting />
 

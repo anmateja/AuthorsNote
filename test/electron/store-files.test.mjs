@@ -47,6 +47,7 @@ beforeEach(async () => {
     projectHistoryDeleteCopy: deleteKeptCopy,
     projectHistorySetAside: setAsideProjectHistory,
     setTheme: async () => {},
+    setSpellLanguage: vi.fn(async () => {}),
   };
   vi.resetModules();
   store = await import('../../src/lib/store');
@@ -575,5 +576,32 @@ describe('a save that fails', () => {
     const { restartToUpdate } = await import('../../src/lib/updates');
     await expect(restartToUpdate()).rejects.toThrow(/Chapter/);
     expect(window.desktop.installUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe('the spelling dictionary', () => {
+  it('follows the computer until one is chosen', () => {
+    expect(store.getState().settings.spellLanguage).toBeNull();
+  });
+
+  it('tells the desktop app, and remembers the choice', async () => {
+    store.actions.setSpellLanguage('en-GB');
+    expect(window.desktop.setSpellLanguage).toHaveBeenCalledWith('en-GB');
+    vi.resetModules();
+    store = await import('../../src/lib/store');
+    expect(store.getState().settings.spellLanguage).toBe('en-GB');
+  });
+
+  it('can go back to following the computer', () => {
+    store.actions.setSpellLanguage('en-GB');
+    store.actions.setSpellLanguage(null);
+    expect(window.desktop.setSpellLanguage).toHaveBeenLastCalledWith(null);
+  });
+
+  it('ignores a saved language it has no dictionary for', async () => {
+    localStorage.setItem('nanowriter:settings', JSON.stringify({ spellLanguage: 'tlh-KX' }));
+    vi.resetModules();
+    store = await import('../../src/lib/store');
+    expect(store.getState().settings.spellLanguage).toBeNull();
   });
 });

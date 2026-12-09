@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('desktop', {
   chooseExportFolder: call('chooseExportFolder'),
   writeExportFolder: call('writeExportFolder'),
   setTheme: call('setTheme'),
+  setSpellLanguage: call('setSpellLanguage'),
   saveDataFile: call('saveDataFile'),
   openDataFile: call('openDataFile'),
   readyToClose: call('readyToClose'),

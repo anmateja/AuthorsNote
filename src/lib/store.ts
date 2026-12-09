@@ -6,7 +6,7 @@ import { EMPTY_DOC } from './emptyDoc';
 import { cleanCustomFormat, type CustomFormat } from './customFormat';
 import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
 import { decodeSources, decodeWork, emptyWork, encodeSources, encodeWork, type ComposeSession, type ComposeSource, type ComposeSources, type ComposeWork } from './compose';
-import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject } from './desktop';
+import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject, SPELL_LANGUAGE_NAMES, type SpellLanguage } from './desktop';
 import {
   decodeSnapshot, describeChange, encodeSnapshot, hashContent, holdsContent, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
 } from './versions';
@@ -111,6 +111,8 @@ export interface Settings {
   typewriterMode: boolean;
   /** Word sprints: the length last used, in minutes. */
   sprintMinutes: number;
+  /** Desktop only: the dictionary to spell check with; null means the computer's language. */
+  spellLanguage: SpellLanguage | null;
 }
 
 export type SplitSide = 'left' | 'right';
@@ -156,6 +158,7 @@ const DEFAULT_SETTINGS: Settings = {
   splitSide: 'right',
   typewriterMode: false,
   sprintMinutes: DEFAULT_SPRINT_MINUTES,
+  spellLanguage: null,
 };
 
 /** Saved settings, with anything missing filled in and custom formats checked. */
@@ -169,6 +172,7 @@ function loadSettings(): Settings {
     splitSide: saved.splitSide === 'left' ? 'left' : 'right',
     typewriterMode: saved.typewriterMode === true,
     sprintMinutes: clampMinutes(saved.sprintMinutes),
+    spellLanguage: saved.spellLanguage && saved.spellLanguage in SPELL_LANGUAGE_NAMES ? saved.spellLanguage : null,
   };
 }
 
@@ -1420,6 +1424,11 @@ export const actions = {
   /** Documents already using the format keep their own copy of it. */
   deleteCustomFormat(id: string) {
     updateSettings({ customFormats: state.settings.customFormats.filter((f) => f.id !== id) });
+  },
+
+  setSpellLanguage(spellLanguage: SpellLanguage | null) {
+    updateSettings({ spellLanguage });
+    void desktop?.setSpellLanguage(spellLanguage);
   },
 
   setTheme(theme: Theme) {

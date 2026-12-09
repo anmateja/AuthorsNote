@@ -1,5 +1,14 @@
 import type { JSONContent } from '@tiptap/core';
 
+/** The dictionaries that ship with the desktop app. See electron/spelling.mjs. */
+export const SPELL_LANGUAGE_NAMES = {
+  'en-US': 'English (American)',
+  'en-GB': 'English (British)',
+  'en-CA': 'English (Canadian)',
+  'en-AU': 'English (Australian)',
+};
+export type SpellLanguage = keyof typeof SPELL_LANGUAGE_NAMES;
+
 /** API exposed by electron/preload.cjs. Undefined when running in a normal browser. */
 export interface DesktopApi {
   platform: string;
@@ -52,6 +61,8 @@ export interface DesktopApi {
   writeExportFolder(parentDir: string, name: string, files: { name: string; bytes: Uint8Array }[]): Promise<string>;
   /** Makes the window frame, menus and dialogs light or dark to match the app. */
   setTheme(theme: 'light' | 'dark' | 'system'): Promise<void>;
+  /** Null follows the computer's language. */
+  setSpellLanguage(language: SpellLanguage | null): Promise<void>;
   /** Shows a Save dialog for a metrics backup and writes it. Returns the path, or null if cancelled. */
   saveDataFile(startDir: string | null, defaultName: string, text: string): Promise<string | null>;
   /** Shows an Open dialog for a metrics backup. Returns its path and text, or null if cancelled. */
