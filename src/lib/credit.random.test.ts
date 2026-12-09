@@ -3,7 +3,7 @@ import { closeHistory, redoDepth, undoDepth } from '@tiptap/pm/history';
 import { describe, expect, it } from 'vitest';
 import { CreditTracker, KeepCreditDelete } from './credit';
 import { baseExtensions } from './extensions';
-import { countWordsInNode } from './wordcount';
+import { countWords } from './wordcount';
 
 /**
  * Random mixes of typing, deleting, undoing and redoing, as nobody could list them all by
@@ -80,7 +80,9 @@ const seeds = Array.from({ length: RUNS }, (_, i) => i + 1);
 describe('word credit, over random edits', () => {
   it.each(seeds)('keeps its count equal to the words in the document (seed %i)', (seed) => {
     play(seed, 0, (_today, tracker, editor) => {
-      expect(tracker.words).toBe(countWordsInNode(editor.state.doc));
+      const { doc } = editor.state;
+      // The whole text, as the count from separate blocks has to match it.
+      expect(tracker.words).toBe(countWords(doc.textBetween(0, doc.content.size, '\n', '\n')));
     }).editor.destroy();
   });
 
