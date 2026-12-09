@@ -53,6 +53,7 @@ export function assertDocPath(p) {
 
 /** Characters Windows doesn't allow in file names. */
 export const cleanName = (name) =>
+  // oxlint-disable-next-line no-control-regex -- control characters are exactly what this removes.
   (String(name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/[. ]+$/, '').trim() || 'Untitled document').slice(0, 120);
 
 /**

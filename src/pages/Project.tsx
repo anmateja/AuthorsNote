@@ -74,6 +74,7 @@ function ProjectView({ project }: { project: ProjectType }) {
   const daily = projectDaily(docLog, project.id);
   const today = todayKey();
   const goal = projectGoalFor(project);
+  // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
   const monthTotal = sumRange(daily, toDayKey(startOfMonth(new Date())), today);
   const pct = goal > 0 ? Math.min(100, (monthTotal / goal) * 100) : 0;
 

@@ -12,7 +12,7 @@ export default defineConfig({
     restoreMocks: true,
     // Only an upper limit. These tests load real editors, which is slow on a busy machine.
     testTimeout: 30_000,
-    // Node 25's built-in localStorage would otherwise hide the simulated browser's.
+    // Node's built-in localStorage would otherwise hide the simulated browser's. Still needed on Node 26.
     execArgv: ['--no-experimental-webstorage'],
   },
 });
