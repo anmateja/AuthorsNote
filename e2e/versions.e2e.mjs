@@ -172,7 +172,28 @@ try {
   const compared = page.locator('.version-compare-text');
   await compared.locator('.diff-added').first().waitFor();
   check('comparing runs in a worker', (await page.evaluate(() => window.__workers)).includes('answered'), await page.evaluate(() => window.__workers.join()));
-  check('comparing shows what was added since', (await compared.locator('.diff-added').allInnerTexts()).join('').includes('Unsaved ending'), await compared.innerText());
+  // This read as empty once on GitHub, with the comparison on screen a moment later. It gets a few
+  // seconds, and says what it saw on the way, so that if it happens again there's something to go on.
+  const readComparison = () => page.evaluate(() => {
+    const box = document.querySelector('.version-compare-text');
+    return {
+      added: [...document.querySelectorAll('.version-compare-text .diff-added')].map((el) => el.innerText).join(''),
+      marks: box?.querySelectorAll('.diff-added').length ?? 'no box',
+      text: box?.innerText.slice(0, 80) ?? '',
+      busy: document.querySelector('.version-preview')?.innerText.slice(0, 80) ?? 'no preview',
+    };
+  });
+  const startedReading = Date.now();
+  const sightings = [];
+  let reading = await readComparison();
+  while (!reading.added.includes('Unsaved ending') && Date.now() - startedReading < 5000) {
+    sightings.push(`${Date.now() - startedReading} ms: ${JSON.stringify(reading)}`);
+    await wait(200);
+    reading = await readComparison();
+  }
+  const sawIt = reading.added.includes('Unsaved ending');
+  if (sawIt && sightings.length) results.push(`NOTE  the comparison took ${Date.now() - startedReading} ms to read correctly. First saw ${sightings[0]}`);
+  check('comparing shows what was added since', sawIt, sawIt ? reading.text : sightings.slice(0, 3).join(' | '));
   check('comparing marks the current change', await compared.locator('.diff-current').count() > 0);
   const cardHeight = await page.evaluate(() => {
     const scroller = document.querySelector('.version-preview-scroll');
