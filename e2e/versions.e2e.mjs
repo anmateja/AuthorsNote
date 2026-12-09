@@ -131,6 +131,8 @@ try {
   const mainBox = await page.locator('.doc-body > .paper-scroll').boundingBox();
   const panelBox = await panel().boundingBox();
   // Scrolling the card away lines the draft up with the document, even in a very tall window.
+  // Within a pixel: the scroll is set in whole pixels, and text can sit at fractions of one, depending on the display.
+  const linedUpWith = ([a, b]) => Math.abs(a - b) <= 1;
   const lineUp = () => page.evaluate(() => {
     const scroller = document.querySelector('.version-preview-scroll');
     document.querySelector('.doc-body > .paper-scroll').scrollTop = 0;
@@ -141,11 +143,11 @@ try {
   const pageWidths = await page.evaluate(() => [...document.querySelectorAll('.doc-body .paper')].map((el) => Math.round(el.getBoundingClientRect().width)));
   check('the draft and the document are the same width, so their lines wrap alike', pageWidths[0] === pageWidths[1], pageWidths.join(' vs '));
   const lined = await lineUp();
-  check('scrolling past the card lines the draft up with the document', lined[0] === lined[1], lined.join(' vs '));
+  check('scrolling past the card lines the draft up with the document', linedUpWith(lined), lined.join(' vs '));
   await page.setViewportSize({ width: 1500, height: 2400 });
   await wait(100);
   const linedTall = await lineUp();
-  check('even in a very tall window', linedTall[0] === linedTall[1], linedTall.join(' vs '));
+  check('even in a very tall window', linedUpWith(linedTall), linedTall.join(' vs '));
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.evaluate(() => { document.querySelector('.version-preview-scroll').scrollTop = 0; });
   check('the preview is left of the document, with the list on the right', previewBox.x < mainBox.x && mainBox.x < panelBox.x);
