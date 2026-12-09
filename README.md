@@ -257,9 +257,11 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 
 | Command | What it does |
 |---|---|
-| `npm test` | Runs the unit tests once (a few seconds) |
+| `npm test` | Runs the unit tests once (about a minute) |
 | `npm run test:watch` | Re-runs the affected tests as you edit |
 | `npm run test:e2e` | Builds the desktop app, then runs the end-to-end tests on it (a few minutes) |
+| `npm run bench` | Times word counting, saving, comparing and matching on a 100,000-word novel |
+| `npm run check:bundle` | After a build, checks that the JavaScript loaded at startup is within its size limit |
 
 - **Unit tests** use [Vitest](https://vitest.dev) and [React Testing Library](https://testing-library.com/react).
   Tests for app code sit next to it (`src/lib/store.test.ts`). Component tests act like a user: clicking, typing
@@ -276,7 +278,7 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 ## Code map
 
 - `src/lib/store.ts`: app state, localStorage persistence and all the actions (word-count deltas live here)
-- `src/lib/wordcount.ts`: word counting
+- `src/lib/wordcount.ts`: word counting, using the definition of a word in `electron/words.mjs`
 - `src/lib/versions.ts`: version history's records, snapshots and how an entry describes itself
 - `src/lib/versionStore.ts`: where versions are kept (IndexedDB, or a folder beside the document)
 - `src/lib/projectVersions.ts`: what a project version records, and working out what restoring one would do

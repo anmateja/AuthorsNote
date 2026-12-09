@@ -22,6 +22,8 @@ agree that your contribution is released under the same licence. There's no sepa
 
 ## Getting set up
 
+You'll need Node 26 (`.nvmrc` has the version).
+
 ```bash
 npm install
 npm run dev
@@ -40,7 +42,7 @@ npm test
 ```
 
 If your change touches the desktop app (menus, windows, files, the `electron/` folder), also run
-`npm run test:e2e`. It takes a few minutes, and it isn't run on GitHub yet.
+`npm run test:e2e`. It takes a few minutes. On GitHub it runs after each merge and every night, not on pull requests.
 
 Please also:
 
@@ -49,6 +51,20 @@ Please also:
 - **Keep the pull request to one thing.** Two separate fixes are easier to review as two pull requests.
 - **Describe what changed and why**, and how you checked it. A screenshot helps for anything visual.
 - **Match the surrounding code.** Follow the style of the file you're in; there's no extra formatter to run.
+
+## Dependencies
+
+Libraries that end up in the app, such as React and TipTap, are `devDependencies`, because Vite bundles
+them into the build. Only what the desktop app's main process loads at runtime goes in `dependencies`, as
+those are what the installer packages. Add new libraries accordingly.
+
+So `npm audit --omit=dev` skips nearly everything: use plain `npm audit`. It runs every night, and fails on
+anything rated high or critical.
+
+It currently reports 11 moderate issues, all in `glob` and `minimatch` as used by `electron-builder` when
+building the installer, and in the packages that depend on them. None of them are in what the app ships, and
+they only handle the project's own file patterns. npm's automatic fix is a downgrade to `electron-builder`
+25, so they're being left until `electron-builder` updates them. Check for new ones when this list changes.
 
 ## What I look for
 

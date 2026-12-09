@@ -1,0 +1,8 @@
+root = true
+
+# Line endings are left to Git, which stores LF.
+[*]
+charset = utf-8
+indent_style = space
+indent_size = 2
+insert_final_newline = true
