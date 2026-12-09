@@ -2,9 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { useStore } from './createStore';
 import { clampMinutes, DEFAULT_SPRINT_MINUTES } from './sprint';
 import type { JSONContent } from '@tiptap/core';
-import { getSchema } from '@tiptap/core';
-import { baseExtensions, EMPTY_DOC } from './extensions';
-import { cleanCustomFormat, type CustomFormat } from './docFormats';
+import { EMPTY_DOC } from './emptyDoc';
+import { cleanCustomFormat, type CustomFormat } from './customFormat';
 import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
 import { decodeSources, decodeWork, emptyWork, encodeSources, encodeWork, type ComposeSession, type ComposeSource, type ComposeSources, type ComposeWork } from './compose';
 import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject } from './desktop';
@@ -676,30 +675,6 @@ const projectRef = (id: string): ProjectRef => {
   return { projectId: id, dirPath: project.dirPath };
 };
 
-/** Checks text against what the editor can show, before it's put in a document that isn't open. */
-function checkFitsEditor(content: JSONContent) {
-  schemaForChecks ??= getSchema(baseExtensions);
-  schemaForChecks.nodeFromJSON(content).check();
-}
-let schemaForChecks: ReturnType<typeof getSchema> | undefined;
-
-/**
- * Why the editor can't show this text, or null if it can. Given something it can't turn
- * into a document, such as a kind of block from a newer copy of the app, the editor opens
- * empty, and the next keystroke would save that over the real text. This only asks what
- * makes it do that: text it can turn into a document but that's slightly out of order
- * opens as it is, and refusing that would shut the writer out of their work for nothing.
- */
-export function contentProblem(content: JSONContent): string | null {
-  schemaForChecks ??= getSchema(baseExtensions);
-  try {
-    schemaForChecks.nodeFromJSON(content);
-    return null;
-  } catch (e) {
-    return errorText(e);
-  }
-}
-
 /**
  * Copies out what project versions need of a document that's about to be deleted,
  * as its versions are going. The document is what matters, so a problem here
@@ -760,7 +735,8 @@ function planFor(version: ProjectVersion): Promise<RestoreItem[]> {
   if (Object.values(state.docs).some((d) => d.status === 'loading')) {
     return Promise.reject(new Error('Some documents are still opening. Try again in a moment.'));
   }
-  return enqueueFileTask(() => {
+  return enqueueFileTask(async () => {
+    const { checkFitsEditor } = await import('./contentCheck');
     const ref = projectRef(version.projectId);
     const store = versions();
     /** From the document's own history if it's there, otherwise from the copy kept when it was deleted. */

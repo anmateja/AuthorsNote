@@ -1,5 +1,5 @@
+import { lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
-import { WordsChart } from '../components/WordsChart';
 import { DocList, timeAgo } from '../components/DocList';
 import { ProjectCards } from '../components/ProjectCards';
 import { ExportMenu } from '../components/ExportMenu';
@@ -12,6 +12,9 @@ import { buildDays, sumRange } from '../lib/series';
 import {
   addDays, daysInMonth, fmtNum, fmtShort, fmtWeekday, startOfMonth, startOfWeek, toDayKey, todayKey,
 } from '../lib/dates';
+
+// The charting library is large, and the rest of the page needn't wait for it.
+const WordsChart = lazy(() => import('../components/WordsChart').then((chart) => ({ default: chart.WordsChart })));
 
 export function Home() {
   const docs = useAppStore((s) => s.docs);
@@ -62,7 +65,10 @@ export function Home() {
       </section>
 
       <section className="card">
-        <WordsChart data={week} dailyTarget={dailyTarget} caption="Words written this week" />
+        {/* The size of the chart, so the page doesn't jump when it arrives. */}
+        <Suspense fallback={<div style={{ height: 300 }} />}>
+          <WordsChart data={week} dailyTarget={dailyTarget} caption="Words written this week" />
+        </Suspense>
       </section>
 
       <section className="actions">
