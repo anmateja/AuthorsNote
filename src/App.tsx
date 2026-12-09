@@ -44,6 +44,8 @@ function useDesktopIntegration() {
       offOpen();
       offClose();
     };
+    // Set up once for the whole app: commands is new on each render, and only navigates to full paths.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }
 

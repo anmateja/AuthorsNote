@@ -38,6 +38,7 @@ Run these. The same checks run on GitHub, and a pull request needs them to pass.
 
 ```bash
 npm run typecheck
+npm run lint
 npm test
 ```
 
@@ -51,6 +52,7 @@ Please also:
 - **Keep the pull request to one thing.** Two separate fixes are easier to review as two pull requests.
 - **Describe what changed and why**, and how you checked it. A screenshot helps for anything visual.
 - **Match the surrounding code.** Follow the style of the file you're in; there's no extra formatter to run.
+- **Explain any lint exception.** If a lint rule is wrong for one line, disable it for that line and say why.
 
 ## Dependencies
 

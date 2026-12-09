@@ -477,21 +477,6 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     };
   }, [editor, active, focus, typewriter]);
 
-  // Desktop File menu: Save, Save As and Export act on this document, while it's the active side.
-  useEffect(() => {
-    if (!desktop || !active) return;
-    return desktop.onMenu((command) => {
-      if (command === 'save') flush();
-      else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
-      else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
-      else if (command === 'focus') onFocusMode(!focus);
-      else if (command === 'saveAs') saveAs();
-      else if (command === 'saveVersion') void openSaveVersion();
-      else if (command === 'versions') setVersionsOpen((open) => !open);
-      else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
-    });
-  });
-
   // ---------- version history ----------
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [preview, setPreview] = useState<{ version: VersionMeta; snapshot: Snapshot; comparing: boolean } | null>(null);
@@ -605,6 +590,8 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     if (!editor) return;
     const composed = takeFromCompose(doc.id);
     if (composed) void applyComposed(editor, composed);
+    // Once, when the editor is ready: this takes the draft, so there's nothing to do on later renders.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [editor]);
 
   const saveAs = async () => {
@@ -616,6 +603,21 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
       alert(`Couldn't save: ${e instanceof Error ? e.message : e}`);
     }
   };
+
+  // Desktop File menu: Save, Save As and Export act on this document, while it's the active side.
+  useEffect(() => {
+    if (!desktop || !active) return;
+    return desktop.onMenu((command) => {
+      if (command === 'save') flush();
+      else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
+      else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
+      else if (command === 'focus') onFocusMode(!focus);
+      else if (command === 'saveAs') saveAs();
+      else if (command === 'saveVersion') void openSaveVersion();
+      else if (command === 'versions') setVersionsOpen((open) => !open);
+      else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
+    });
+  });
 
   useEffect(() => {
     if (!notice) return;
@@ -637,6 +639,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   const project = doc.projectId ? projects[doc.projectId] : undefined;
   // Show today's total including credit not yet saved.
   const todayWords = Math.max(0, (daily[todayKey()] ?? 0) + live.pending);
+  // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
   const target = Math.ceil(goalFor(settings) / daysInMonth(new Date()));
 
   const header = (
