@@ -56,6 +56,7 @@ What's different on the desktop:
 - **New documents are saved straight away** as a file in the default folder:
   `Documents\AuthorsNote`, or the folder chosen in **Settings**. (The app used to be called NaNo Writer, and a `Documents\NaNo Writer` folder that already exists keeps being used.) The file is named after the
   title, and renaming the title renames the file (until you use *Save as*).
+- **Spelling dictionaries come with the app:** American, British, Canadian and Australian English, chosen in **Settings**, so spell checking works offline and nothing is downloaded. Where Windows has the language, Electron may use the Windows spell checker instead, and another language only works if Windows has it.
 - **Every open, save and export uses the Windows file dialogs**, which start in the last folder
   you used. Export picks the format from the dialog's *Save as type* list.
 - **The app remembers where every document is.** Home lists each one with its folder, and a
@@ -298,6 +299,7 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 - `src/lib/docLock.ts`: keeps a document to one browser tab at a time
 - `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
 - `electron/navigation.mjs`: which pages the desktop window may show
+- `electron/spelling.mjs` and `electron/dictionaries/`: the spelling dictionaries that ship with the desktop app
 - `electron/files.mjs`: document and project file operations (plain Node, unit-tested)
 - `electron/updates.mjs`: automatic updates (electron-updater)
 - `electron-builder.config.cjs`: installer, code signing and update-publishing settings

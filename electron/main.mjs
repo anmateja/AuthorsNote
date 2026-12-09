@@ -1,7 +1,7 @@
 // Electron main process: owns the window, the app menu, native dialogs and all
 // file-system access. The renderer (the React app) reaches these only through
 // the small API exposed in preload.cjs.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -14,6 +14,7 @@ import {
   writeKeptCopy, writeProjectFile, writeProjectHistoryIndex, writeVersionSnapshot,
 } from './files.mjs';
 import { isAppPage } from './navigation.mjs';
+import { installDictionaries, languagesFor, NO_DOWNLOADS_URL, SPELL_LANGUAGES } from './spelling.mjs';
 import { setupUpdates } from './updates.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -52,8 +53,9 @@ if (!app.requestSingleInstanceLock()) {
       for (const p of paths) win.webContents.send('open-path', p);
     }
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     registerIpc();
+    await prepareSpelling();
     createWindow();
     setupUpdates({ getWindow: () => win, beforeInstall: () => { closeApproved = true; } });
   });
@@ -69,6 +71,36 @@ function restoreTheme() {
     if (theme === 'light' || theme === 'dark' || theme === 'system') nativeTheme.themeSource = theme;
   } catch {
     // First run: follow the system.
+  }
+}
+
+const spellingFile = () => path.join(app.getPath('userData'), 'spelling.json');
+
+/** The dictionary chosen last time, or null to follow the computer. */
+function savedSpellLanguage() {
+  try {
+    return JSON.parse(readFileSync(spellingFile(), 'utf8')).language ?? null;
+  } catch {
+    return null; // First run.
+  }
+}
+
+function applySpellLanguage(language) {
+  const spelling = session.defaultSession;
+  spelling.setSpellCheckerLanguages(languagesFor(language, app.getSystemLocale(), spelling.availableSpellCheckerLanguages));
+}
+
+/**
+ * Before the page loads, so that the dictionaries are in place when Electron looks for them, and it
+ * never asks for one from anywhere. A problem here costs the writer spell checking, not the app.
+ */
+async function prepareSpelling() {
+  session.defaultSession.setSpellCheckerDictionaryDownloadURL(NO_DOWNLOADS_URL);
+  try {
+    await installDictionaries(path.join(here, 'dictionaries'), path.join(app.getPath('userData'), 'Dictionaries'));
+    applySpellLanguage(savedSpellLanguage());
+  } catch (e) {
+    console.error("Couldn't set up the spelling dictionaries:", e);
   }
 }
 
@@ -481,6 +513,13 @@ function registerIpc() {
     nativeTheme.themeSource = theme;
     // Remembered so the next window opens in the right colours before the page loads.
     await fs.writeFile(themeFile(), JSON.stringify({ theme })).catch(() => {});
+  });
+
+  /** Null follows the computer. Remembered so that the next start can apply it before the page loads. */
+  handle('setSpellLanguage', async (language) => {
+    if (language !== null && !SPELL_LANGUAGES.includes(language)) return;
+    applySpellLanguage(language);
+    await fs.writeFile(spellingFile(), JSON.stringify({ language })).catch(() => {});
   });
 
   handle('readyToClose', async (unsaved) => pageFinishedSaving(unsaved));
