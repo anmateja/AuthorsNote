@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import { WORD } from '../../electron/words.mjs';
 import { alignBlocks, compareWords, nodeText, sameJSON } from './compare';
 import { isBreak } from './sceneBreak';
 
@@ -127,7 +128,6 @@ const COMMON_WORD = 0.05;
 /** Shorter sentences repeat by chance, or on purpose. */
 const REPEATED_SENTENCE_WORDS = 4;
 
-const WORD = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
 type Bag = Map<string, number>;
 
 function bagOf(node: JSONContent): Bag {

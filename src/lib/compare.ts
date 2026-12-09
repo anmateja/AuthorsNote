@@ -1,5 +1,6 @@
 import type { JSONContent } from '@tiptap/core';
 import { diffArrays } from 'diff';
+import { WORD } from '../../electron/words.mjs';
 import { countWords } from './wordcount';
 
 /**
@@ -64,8 +65,6 @@ interface Block {
   key: string;
   words: Set<string>;
 }
-
-const WORD = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
 
 function toBlock(node: JSONContent): Block {
   const text = nodeText(node);
@@ -207,7 +206,7 @@ export function alignBlocks(older: JSONContent[], newer: JSONContent[]): [number
 const MAX_EDITS = 4000;
 
 // Words stay whole, like the word count's. Chinese and Japanese have no spaces, so each character stands alone.
-const TOKEN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*|\s+|[^\p{L}\p{N}\s]/gu;
+const TOKEN = new RegExp(String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|${WORD.source}|\s+|[^\p{L}\p{N}\s]`, 'gu');
 
 export const tokenize = (text: string): string[] => text.match(TOKEN) ?? [];
 

@@ -9,8 +9,8 @@ import path from 'node:path';
 export const DOC_EXT = 'nwd';
 export const PROJECT_FILE = 'project.json';
 
-/** Same rule as the app's word counter (src/lib/wordcount.ts), for menu labels. */
-export const countWords = (text) => text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+/** For menu labels. */
+export { countWords } from './words.mjs';
 
 /**
  * On Windows, antivirus or the search indexer can hold a just-written file open

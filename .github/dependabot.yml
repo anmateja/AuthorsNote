@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # These packages are released together and have to match.
+      tiptap:
+        patterns: ['@tiptap/*']
+      react:
+        patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
+      test-tools:
+        patterns: ['vitest', 'jsdom', 'fake-indexeddb', 'playwright-core', '@testing-library/*']
+      build-tools:
+        patterns: ['vite', '@vitejs/*', 'typescript', '@types/node']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

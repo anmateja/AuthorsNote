@@ -1,4 +1,7 @@
 import type { JSONContent } from '@tiptap/core';
+import { countWords } from '../../electron/words.mjs';
+
+export { countWords };
 
 const BLOCK_TYPES = new Set([
   'paragraph', 'heading', 'blockquote', 'codeBlock', 'listItem', 'bulletList', 'orderedList',
@@ -18,14 +21,6 @@ export function jsonToPlainText(node: JSONContent): string {
   };
   walk(node);
   return parts.join('');
-}
-
-// A word is a run of letters/digits, allowing inner apostrophes and hyphens
-// ("don't", "well-known" each count as one word).
-const WORD_RE = /[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu;
-
-export function countWords(text: string): number {
-  return text.match(WORD_RE)?.length ?? 0;
 }
 
 export function countWordsInJSON(doc: JSONContent): number {
