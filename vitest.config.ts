@@ -8,6 +8,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'test/**/*.test.{ts,mjs}', 'build/**/*.test.ts'],
+    benchmark: { include: ['test/bench/**/*.bench.ts'] },
     restoreMocks: true,
     // Only an upper limit. These tests load real editors, which is slow on a busy machine.
     testTimeout: 30_000,
