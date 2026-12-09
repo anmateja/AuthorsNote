@@ -416,8 +416,8 @@ function SceneCard({ number, rows, allRows, base, other, choices, duplicates, ma
 function ComposeWorkspace({ doc, session, onStartOver }: { doc: WritingDoc; session: ComposeSession; onStartOver: () => void }) {
   const navigate = useNavigate();
   const { sources } = session;
-  const base = sources.base.content.content ?? [];
-  const other = sources.other.content.content ?? [];
+  const base = useMemo(() => sources.base.content.content ?? [], [sources]);
+  const other = useMemo(() => sources.other.content.content ?? [], [sources]);
   const [choices, setChoices] = useState<Choices>(session.work.choices);
   const [corrections, setCorrections] = useState<Correction[]>(session.work.corrections);
   const [view, setView] = useState<ComposeView>(session.work.view);
@@ -442,7 +442,7 @@ function ComposeWorkspace({ doc, session, onStartOver }: { doc: WritingDoc; sess
       stale = true;
       running.cancel();
     };
-  }, [sources, marker, corrections]);
+  }, [base, other, marker, corrections]);
 
   // Saved as they're made. Writes wait their turn, so the last one always wins.
   const firstRender = useRef(true);
@@ -455,6 +455,8 @@ function ComposeWorkspace({ doc, session, onStartOver }: { doc: WritingDoc; sess
       () => setProblem(null),
       (e) => setProblem(`Your last choice couldn't be saved. It still counts while this page is open. ${message(e)}`),
     );
+    // Saved when a choice changes, not when the document does, which would write these choices onto another one.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [choices, corrections, view]);
 
   const onChoose = useCallback((key: string, choice: Choice) => setChoices((now) => ({ ...now, [key]: choice })), []);

@@ -16,6 +16,7 @@ import {
 export function Home() {
   const { docs, daily, settings, projects } = useAppState();
   const { newDoc, openDocs } = useDocCommands();
+  // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
   const now = new Date();
   const today = todayKey();
 

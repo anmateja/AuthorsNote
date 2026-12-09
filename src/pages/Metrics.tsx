@@ -18,6 +18,7 @@ export function Metrics() {
     [project, docLog, allDaily],
   );
   const goalIn = (m: string) => (project ? projectGoalFor(project, m) : goalFor(settings, m));
+  // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
   const now = new Date();
   const today = todayKey();
   const [view, setView] = useState<'month' | 'week'>('month');

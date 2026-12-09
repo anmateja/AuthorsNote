@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "react", "import"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    // Written for React Compiler, which this app doesn't use. Its uses here are deliberate:
+    // resetting state as a document or draft changes, before loading the new one.
+    "react/set-state-in-effect": "off"
+  },
+  "ignorePatterns": ["dist", "release", "node_modules", "pdfs", "site"]
+}
