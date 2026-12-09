@@ -5,7 +5,7 @@ import { ProjectCards } from '../components/ProjectCards';
 import { ExportMenu } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
 import { Icon } from '../components/Icon';
-import { getState, goalFor, useAppState } from '../lib/store';
+import { getState, goalFor, useAppStore } from '../lib/store';
 import { isDesktop } from '../lib/desktop';
 import { useDocCommands } from '../lib/useDocCommands';
 import { buildDays, sumRange } from '../lib/series';
@@ -14,7 +14,10 @@ import {
 } from '../lib/dates';
 
 export function Home() {
-  const { docs, daily, settings, projects } = useAppState();
+  const docs = useAppStore((s) => s.docs);
+  const daily = useAppStore((s) => s.daily);
+  const settings = useAppStore((s) => s.settings);
+  const projects = useAppStore((s) => s.projects);
   const { newDoc, openDocs } = useDocCommands();
   // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
   const now = new Date();

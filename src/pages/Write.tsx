@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { JSONContent } from '@tiptap/core';
@@ -26,7 +26,9 @@ import { countWords, countWordsInNode } from '../lib/wordcount';
 import { takeFromCompose } from '../lib/compose';
 import { CreditTracker, isDeletionToKeep, KeepCreditDelete, restoreContent } from '../lib/credit';
 import { FindReplace, getFind, setFind } from '../lib/findReplace';
-import { actions, contentProblem, getSaveState, getState, goalFor, registerFlusher, useAppState, useSaveState, type WritingDoc } from '../lib/store';
+import { actions, contentProblem, getSaveState, getState, goalFor, registerFlusher, useAppStore, useSaveState, type WritingDoc } from '../lib/store';
+import { createStore, useStore, type Store } from '../lib/createStore';
+import type { MenuCommand } from '../lib/desktop';
 import { useDocLock } from '../lib/docLock';
 import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
 import { desktop, fileName, isDesktop } from '../lib/desktop';
@@ -43,8 +45,9 @@ const SAVE_DELAY_MS = 400;
 export function Write() {
   const { id = '' } = useParams();
   const [params] = useSearchParams();
-  const { docs } = useAppState();
-  const doc = docs[id];
+  const withId = params.get('with');
+  const doc = useAppStore((s) => s.docs[id]);
+  const other = useAppStore((s) => (withId && withId !== id ? s.docs[withId] : undefined));
 
   if (!doc) {
     return (
@@ -58,8 +61,6 @@ export function Write() {
     );
   }
   // The second document, if it's a different one that can be opened.
-  const withId = params.get('with');
-  const other = withId && withId !== id ? docs[withId] : undefined;
   // A document still being read can join on the left of one being written in, which mustn't close that one's editor.
   if (doc.status === 'loading' && other?.status !== 'ready') {
     return <div className="page"><p className="muted">Opening {doc.title}…</p></div>;
@@ -88,7 +89,7 @@ function Workspace({ docs }: { docs: WritingDoc[] }) {
 
   // Focus mode shows only the active side's page. The other editor stays alive, just hidden.
   const [focus, setFocus] = useState(false);
-  const typewriter = useAppState().settings.typewriterMode;
+  const typewriter = useAppStore((s) => s.settings.typewriterMode);
 
   return (
     <div className={`write-page${split ? ' split' : ''}${focus ? ' focus' : ''}${focus && typewriter ? ' typewriter' : ''}`}>
@@ -227,6 +228,55 @@ function MissingFile({ doc }: { doc: WritingDoc }) {
   );
 }
 
+/** The words in a document and those not yet saved, which change with every keystroke. */
+interface LiveCount { words: number; pending: number }
+
+/**
+ * Word counts for the active side. It reads them itself, so that typing redraws
+ * this and not the whole editor page.
+ */
+function StatusBar({ title, editor, live }: { title: string | null; editor: Editor | null; live: Store<LiveCount> }) {
+  const words = useStore(live, (s) => s.words);
+  const pending = useStore(live, (s) => s.pending);
+  const saved = useAppStore((s) => s.daily[todayKey()] ?? 0);
+  const settings = useAppStore((s) => s.settings);
+  // Words in the current selection, or null when nothing is selected.
+  const selectedWords = useEditorState({
+    editor,
+    selector: ({ editor: e }) => {
+      if (!e || e.state.selection.empty) return null;
+      const { from, to } = e.state.selection;
+      return countWords(e.state.doc.textBetween(from, to, '\n', '\n'));
+    },
+  });
+  // Show today's total including credit not yet saved.
+  const todayWords = Math.max(0, saved + pending);
+  // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
+  const target = Math.ceil(goalFor(settings) / daysInMonth(new Date()));
+
+  return (
+    <footer className="status-bar" aria-live="polite">
+      <span>
+        {title !== null && <span className="status-doc">{title}</span>}
+        {selectedWords != null ? (
+          <><strong>{fmtNum(selectedWords)}</strong> of {fmtNum(words)} {words === 1 ? 'word' : 'words'} selected</>
+        ) : (
+          <><strong>{fmtNum(words)}</strong> {words === 1 ? 'word' : 'words'} in document</>
+        )}
+      </span>
+      {/* The clock changes every second, so it's kept out of what the status bar announces. */}
+      <span aria-live="off"><SprintControl placement="up" /></span>
+      <span>
+        <strong>{fmtNum(todayWords)}</strong> written today
+        <span className="progress inline" aria-hidden="true">
+          <span style={{ width: `${Math.min(100, Math.max(0, (todayWords / target) * 100))}%` }} />
+        </span>
+        <span className="muted">{fmtNum(target)} target</span>
+      </span>
+    </footer>
+  );
+}
+
 /**
  * One document: its editor, saving and word credit. While it's the active side
  * it also fills the shared toolbar, find bar, notice and status bar.
@@ -255,7 +305,8 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   const tracker = useRef<CreditTracker | null>(null);
   // Credit earned (or lost) since the last save; added to today's total on save.
   const pendingCredit = useRef(0);
-  const [live, setLive] = useState({ words: doc.wordCount, pending: 0 });
+  // Changes with every keystroke, so it's kept out of this component's state. Only the status bar reads it.
+  const [live] = useState(() => createStore<LiveCount>({ words: doc.wordCount, pending: 0 }));
   const [versionsChanged, setVersionsChanged] = useState(0);
   // The text has changed since the last recovery point, and the timer for the next.
   const changedSincePoint = useRef(false);
@@ -269,9 +320,9 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     const json = editor.state.doc.toJSON();
     actions.saveContent(doc.id, json, countWordsInNode(editor.state.doc), pendingCredit.current);
     pendingCredit.current = 0;
-    setLive((l) => ({ ...l, pending: 0 }));
+    live.set({ pending: 0 });
     setSaved(true);
-  }, [doc.id]);
+  }, [doc.id, live]);
 
   /** Saves a recovery point, in the background, and shows it if the list is open. */
   const keepRecoveryPoint = useCallback((name: string, kept?: { content: JSONContent; wordCount: number }) => {
@@ -311,7 +362,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
       }
       pendingCredit.current += credit;
       sprintActions.record(credit);
-      setLive({ words: t.words, pending: pendingCredit.current });
+      live.set({ words: t.words, pending: pendingCredit.current });
     },
     onUpdate: ({ editor: e }) => {
       editorRef.current = e;
@@ -332,11 +383,11 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     tracker.current = new CreditTracker(editor.state);
     // Content may be normalised on load; re-baseline so that isn't counted as writing.
     actions.rebaseline(doc.id, tracker.current.words);
-    setLive({ words: tracker.current.words, pending: 0 });
+    live.set({ words: tracker.current.words, pending: 0 });
     // Catches what a crash, or a browser tab closing, left no time to keep. In the editor's
     // form, not the stored one, so it matches this text if the writer later returns to it.
     keepRecoveryPoint(RECOVERY_REASONS.opened, { content: editor.getJSON(), wordCount: tracker.current.words });
-  }, [editor, doc.id, keepRecoveryPoint]);
+  }, [editor, doc.id, keepRecoveryPoint, live]);
 
   // Lets the desktop app save this editor before the window closes.
   useEffect(() => registerFlusher(() => endOfWriting(RECOVERY_REASONS.closed)), [endOfWriting]);
@@ -605,19 +656,20 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   };
 
   // Desktop File menu: Save, Save As and Export act on this document, while it's the active side.
+  const onMenuCommand = useEffectEvent((command: MenuCommand) => {
+    if (command === 'save') flush();
+    else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
+    else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
+    else if (command === 'focus') onFocusMode(!focus);
+    else if (command === 'saveAs') saveAs();
+    else if (command === 'saveVersion') void openSaveVersion();
+    else if (command === 'versions') setVersionsOpen((open) => !open);
+    else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
+  });
   useEffect(() => {
     if (!desktop || !active) return;
-    return desktop.onMenu((command) => {
-      if (command === 'save') flush();
-      else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
-      else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
-      else if (command === 'focus') onFocusMode(!focus);
-      else if (command === 'saveAs') saveAs();
-      else if (command === 'saveVersion') void openSaveVersion();
-      else if (command === 'versions') setVersionsOpen((open) => !open);
-      else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
-    });
-  });
+    return desktop.onMenu(onMenuCommand);
+  }, [active]);
 
   useEffect(() => {
     if (!notice) return;
@@ -625,22 +677,8 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  // Words in the current selection, or null when nothing is selected.
-  const selectedWords = useEditorState({
-    editor,
-    selector: ({ editor: e }) => {
-      if (!e || e.state.selection.empty) return null;
-      const { from, to } = e.state.selection;
-      return countWords(e.state.doc.textBetween(from, to, '\n', '\n'));
-    },
-  });
-
-  const { daily, settings, projects } = useAppState();
-  const project = doc.projectId ? projects[doc.projectId] : undefined;
-  // Show today's total including credit not yet saved.
-  const todayWords = Math.max(0, (daily[todayKey()] ?? 0) + live.pending);
-  // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
-  const target = Math.ceil(goalFor(settings) / daysInMonth(new Date()));
+  const chatTipHidden = useAppStore((s) => s.settings.chatTipHidden);
+  const project = useAppStore((s) => (doc.projectId ? s.projects[doc.projectId] : undefined));
 
   const header = (
     <div className="write-header">
@@ -719,28 +757,6 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
     </>
   );
 
-  const footer = (
-    <footer className="status-bar" aria-live="polite">
-      <span>
-        {split && <span className="status-doc">{doc.title}</span>}
-        {selectedWords != null ? (
-          <><strong>{fmtNum(selectedWords)}</strong> of {fmtNum(live.words)} {live.words === 1 ? 'word' : 'words'} selected</>
-        ) : (
-          <><strong>{fmtNum(live.words)}</strong> {live.words === 1 ? 'word' : 'words'} in document</>
-        )}
-      </span>
-      {/* The clock changes every second, so it's kept out of what the status bar announces. */}
-      <span aria-live="off"><SprintControl placement="up" /></span>
-      <span>
-        <strong>{fmtNum(todayWords)}</strong> written today
-        <span className="progress inline" aria-hidden="true">
-          <span style={{ width: `${Math.min(100, Math.max(0, (todayWords / target) * 100))}%` }} />
-        </span>
-        <span className="muted">{fmtNum(target)} target</span>
-      </span>
-    </footer>
-  );
-
   return (
     <>
       {active && slots.top && createPortal(top, slots.top)}
@@ -748,7 +764,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
 
       {editor && active && !focus && showChatTip && !chatForm && (
         <ChatTip
-          hidden={settings.chatTipHidden}
+          hidden={chatTipHidden}
           onHiddenChange={actions.setChatTipHidden}
           onClose={() => { setShowChatTip(false); editor.commands.focus(); }}
         />
@@ -820,7 +836,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         )}
       </div>
 
-      {active && !focus && slots.bottom && createPortal(footer, slots.bottom)}
+      {active && !focus && slots.bottom && createPortal(<StatusBar title={split ? doc.title : null} editor={editor} live={live} />, slots.bottom)}
     </>
   );
 }

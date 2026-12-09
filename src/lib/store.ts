@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { useStore } from './createStore';
 import { clampMinutes, DEFAULT_SPRINT_MINUTES } from './sprint';
 import type { JSONContent } from '@tiptap/core';
 import { getSchema } from '@tiptap/core';
@@ -302,9 +303,8 @@ const subscribe = (l: () => void) => {
   };
 };
 
-export function useAppState(): AppState {
-  return useSyncExternalStore(subscribe, () => state);
-}
+/** Reads part of the app's state, and redraws the component only when that part changes. See useStore. */
+export const useAppStore = <S,>(select: (state: AppState) => S): S => useStore({ get: () => state, subscribe }, select);
 
 export const getState = () => state;
 

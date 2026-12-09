@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { actions, newId, resolveSaveDir, useAppState } from '../lib/store';
+import { actions, newId, resolveSaveDir, useAppStore } from '../lib/store';
 import { desktop, isDesktop } from '../lib/desktop';
 import { Icon } from '../components/Icon';
 import { MetricsTransfer } from '../components/MetricsTransfer';
@@ -12,7 +12,7 @@ import { summarize } from '../components/FormatMenu';
 import { newCustomFormat, type CustomFormat } from '../lib/docFormats';
 
 export function Settings() {
-  const { settings } = useAppState();
+  const settings = useAppStore((s) => s.settings);
   // The folder actually in use: the chosen one, or the default if none is set (or it's gone).
   const [saveDir, setSaveDir] = useState<string | null>(null);
 

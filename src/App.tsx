@@ -6,7 +6,7 @@ import { Project } from './pages/Project';
 import { Settings } from './pages/Settings';
 import { Write } from './pages/Write';
 import { Icon } from './components/Icon';
-import { actions, saveEverything, useAppState } from './lib/store';
+import { actions, saveEverything, useAppStore } from './lib/store';
 import { StorageWarning } from './components/StorageWarning';
 import { UpdateBanner } from './components/UpdateBanner';
 import { desktop } from './lib/desktop';
@@ -50,9 +50,15 @@ function useDesktopIntegration() {
 }
 
 function Layout() {
-  const { settings, docs, storageError, storageAtRisk, recoveredData } = useAppState();
+  const storageError = useAppStore((s) => s.storageError);
+  const storageAtRisk = useAppStore((s) => s.storageAtRisk);
+  const recoveredData = useAppStore((s) => s.recoveredData);
+  const storageWarningHidden = useAppStore((s) => s.settings.storageWarningHidden);
+  const lastId = useAppStore((s) => {
+    const id = s.settings.lastEditedId;
+    return id && s.docs[id] ? id : null;
+  });
   const { newDoc } = useDocCommands();
-  const lastId = settings.lastEditedId && docs[settings.lastEditedId] ? settings.lastEditedId : null;
   useDesktopIntegration();
 
   return (
@@ -80,7 +86,7 @@ function Layout() {
         </div>
       )}
       {desktop && <UpdateBanner />}
-      {storageAtRisk && !settings.storageWarningHidden && <StorageWarning />}
+      {storageAtRisk && !storageWarningHidden && <StorageWarning />}
       <main>
         <Outlet />
       </main>
