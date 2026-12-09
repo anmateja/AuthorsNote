@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { actions, useAppState } from '../lib/store';
+import { actions, useAppStore } from '../lib/store';
 import { Icon } from './Icon';
 
 /** A document this long is a lot to lose, so the warning turns from amber to red. */
@@ -10,8 +10,7 @@ export const SERIOUS_WORDS = 3000;
  * focus, as it can appear while the writer is typing, when a document opens.
  */
 export function StorageWarning() {
-  const { docs } = useAppState();
-  const serious = Object.values(docs).some((doc) => doc.wordCount >= SERIOUS_WORDS);
+  const serious = useAppStore((s) => Object.values(s.docs).some((doc) => doc.wordCount >= SERIOUS_WORDS));
   const [neverAgain, setNeverAgain] = useState(false);
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState<'kept' | 'refused' | null>(null);

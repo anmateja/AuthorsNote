@@ -1,14 +1,14 @@
 import { useSyncExternalStore } from 'react';
+import { useStore } from './createStore';
 import { clampMinutes, DEFAULT_SPRINT_MINUTES } from './sprint';
 import type { JSONContent } from '@tiptap/core';
-import { getSchema } from '@tiptap/core';
-import { baseExtensions, EMPTY_DOC } from './extensions';
-import { cleanCustomFormat, type CustomFormat } from './docFormats';
+import { EMPTY_DOC } from './emptyDoc';
+import { cleanCustomFormat, type CustomFormat } from './customFormat';
 import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
 import { decodeSources, decodeWork, emptyWork, encodeSources, encodeWork, type ComposeSession, type ComposeSource, type ComposeSources, type ComposeWork } from './compose';
 import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject } from './desktop';
 import {
-  decodeSnapshot, describeChange, encodeSnapshot, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
+  decodeSnapshot, describeChange, encodeSnapshot, hashContent, holdsContent, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
 } from './versions';
 import {
   nameBeforeRestoring, planRestore, projectVersionLabel, type PlanDoc, type ProjectVersion, type ProjectVersionEntry, type RestoreItem,
@@ -302,9 +302,8 @@ const subscribe = (l: () => void) => {
   };
 };
 
-export function useAppState(): AppState {
-  return useSyncExternalStore(subscribe, () => state);
-}
+/** Reads part of the app's state, and redraws the component only when that part changes. See useStore. */
+export const useAppStore = <S,>(select: (state: AppState) => S): S => useStore({ get: () => state, subscribe }, select);
 
 export const getState = () => state;
 
@@ -676,30 +675,6 @@ const projectRef = (id: string): ProjectRef => {
   return { projectId: id, dirPath: project.dirPath };
 };
 
-/** Checks text against what the editor can show, before it's put in a document that isn't open. */
-function checkFitsEditor(content: JSONContent) {
-  schemaForChecks ??= getSchema(baseExtensions);
-  schemaForChecks.nodeFromJSON(content).check();
-}
-let schemaForChecks: ReturnType<typeof getSchema> | undefined;
-
-/**
- * Why the editor can't show this text, or null if it can. Given something it can't turn
- * into a document, such as a kind of block from a newer copy of the app, the editor opens
- * empty, and the next keystroke would save that over the real text. This only asks what
- * makes it do that: text it can turn into a document but that's slightly out of order
- * opens as it is, and refusing that would shut the writer out of their work for nothing.
- */
-export function contentProblem(content: JSONContent): string | null {
-  schemaForChecks ??= getSchema(baseExtensions);
-  try {
-    schemaForChecks.nodeFromJSON(content);
-    return null;
-  } catch (e) {
-    return errorText(e);
-  }
-}
-
 /**
  * Copies out what project versions need of a document that's about to be deleted,
  * as its versions are going. The document is what matters, so a problem here
@@ -747,11 +722,11 @@ async function warnIfHistoryLeftBehind(doc: WritingDoc, oldPath: string, newPath
 /** A saved version that already says exactly what the document says, so it needn't be saved again. */
 async function sameSavedVersion(doc: WritingDoc): Promise<VersionMeta | null> {
   if (!doc.historyId) return null;
-  const text = JSON.stringify(doc.content);
+  const hash = await hashContent(doc.content);
+  const readContent = (version: VersionMeta) => actions.readVersion(doc.id, version.id).then((snapshot) => snapshot.content).catch(() => null);
   for (const version of await actions.listVersions(doc.id)) {
     if (version.kind !== 'saved' || version.wordCount !== doc.wordCount) continue;
-    const snapshot = await actions.readVersion(doc.id, version.id).catch(() => null);
-    if (snapshot && JSON.stringify(snapshot.content) === text) return version;
+    if (await holdsContent(version, doc.content, hash, readContent)) return version;
   }
   return null;
 }
@@ -760,7 +735,8 @@ function planFor(version: ProjectVersion): Promise<RestoreItem[]> {
   if (Object.values(state.docs).some((d) => d.status === 'loading')) {
     return Promise.reject(new Error('Some documents are still opening. Try again in a moment.'));
   }
-  return enqueueFileTask(() => {
+  return enqueueFileTask(async () => {
+    const { checkFitsEditor } = await import('./contentCheck');
     const ref = projectRef(version.projectId);
     const store = versions();
     /** From the document's own history if it's there, otherwise from the copy kept when it was deleted. */
@@ -857,10 +833,10 @@ export const actions = {
       const existing = await store.list(ref);
       // An unreadable earlier version only costs this entry its description.
       const read = (v: VersionMeta) => store.getSnapshot(ref, v.id).then(decodeSnapshot).catch(() => null);
+      const contentHash = await hashContent(content);
       if (kind === 'recovery') {
-        const text = JSON.stringify(content);
         for (const v of existing.filter((e) => e.wordCount === wordCount)) {
-          if (JSON.stringify((await read(v))?.content) === text) return null;
+          if (await holdsContent(v, content, contentHash, async (version) => (await read(version))?.content)) return null;
         }
       }
       // An entry describes the change since the one before it in its list, so a
@@ -882,6 +858,7 @@ export const actions = {
         wordDelta: latest ? wordCount - latest.wordCount : null,
         ...describeChange(previous?.content ?? null, content),
         bytes: snapshot.length,
+        ...(contentHash && { contentHash }),
         createdAt: now,
         updatedAt: now,
       };

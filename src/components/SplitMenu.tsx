@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { actions, useAppState, type SplitSide } from '../lib/store';
+import { actions, useAppStore, type SplitSide } from '../lib/store';
 import { Icon } from './Icon';
 
 const SIDES: { side: SplitSide; label: string }[] = [{ side: 'left', label: 'Left' }, { side: 'right', label: 'Right' }];
@@ -11,7 +11,9 @@ const SIDES: { side: SplitSide; label: string }[] = [{ side: 'left', label: 'Lef
  * first document is always the left one.
  */
 export function SplitMenu({ docId }: { docId: string }) {
-  const { docs, projects, settings } = useAppState();
+  const docs = useAppStore((s) => s.docs);
+  const projects = useAppStore((s) => s.projects);
+  const settings = useAppStore((s) => s.settings);
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);

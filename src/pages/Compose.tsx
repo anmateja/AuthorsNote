@@ -8,7 +8,7 @@ import { runAlignment } from '../lib/alignRun';
 import { compareWords, nodeText } from '../lib/compare';
 import { handToEditor, type ComposeSession, type ComposeView } from '../lib/compose';
 import { fmtNum } from '../lib/dates';
-import { actions, useAppState, type WritingDoc } from '../lib/store';
+import { actions, useAppStore, type WritingDoc } from '../lib/store';
 import { versionLabel, type VersionMeta } from '../lib/versions';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -21,8 +21,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
  */
 export function Compose() {
   const { id } = useParams();
-  const { docs } = useAppState();
-  const doc = id ? docs[id] : undefined;
+  const doc = useAppStore((s) => (id ? s.docs[id] : undefined));
   const ready = doc && doc.status !== 'loading' && doc.status !== 'missing';
   const [session, setSession] = useState<ComposeSession | null | undefined>(undefined);
   const [failed, setFailed] = useState<string | null>(null);
@@ -63,7 +62,7 @@ export function Compose() {
 const CURRENT = 'current';
 
 function ComposeSetup({ doc, onStarted }: { doc: WritingDoc; onStarted: (session: ComposeSession) => void }) {
-  const { docs } = useAppState();
+  const docs = useAppStore((s) => s.docs);
   const [versions, setVersions] = useState<VersionMeta[] | null>(null);
   const [base, setBase] = useState(CURRENT);
   const [other, setOther] = useState('');

@@ -1,5 +1,5 @@
 import { useEditorState, type Editor } from '@tiptap/react';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { FormatMenu } from './FormatMenu';
 import { FONTS, SIZES } from '../lib/fonts';
@@ -28,7 +28,8 @@ function Btn({ onClick, active, disabled, title, children }: {
 
 const Sep = () => <span className="tb-sep" aria-hidden="true" />;
 
-export function Toolbar({ editor, onNotice, onFind, onChat }: {
+/** Follows the editor by itself, so it only needs drawing again when its props change. */
+export const Toolbar = memo(function Toolbar({ editor, onNotice, onFind, onChat }: {
   editor: Editor;
   onNotice: (message: string) => void;
   onFind: () => void;
@@ -161,4 +162,4 @@ export function Toolbar({ editor, onNotice, onFind, onChat }: {
       )}
     </div>
   );
-}
+});

@@ -100,6 +100,19 @@ describe('the two ways of counting a document', () => {
     expect(countWordsInJSON(json)).toBe(countWordsInNode(schema.nodeFromJSON(json)));
   });
 
+  it.each<[string, JSONContent]>([
+    ['every kind of block', everyBlock],
+    ['the Longest Night draft 1', doc(longestNight.draft1 as JSONContent[])],
+  ])('adding up the blocks matches counting the whole text of %s', (_name, json) => {
+    const node = schema.nodeFromJSON(json);
+    expect(countWordsInNode(node)).toBe(countWords(node.textBetween(0, node.content.size, '\n', '\n')));
+  });
+
+  it('count a block inside a document by itself too', () => {
+    const block = schema.nodeFromJSON(para('three little words'));
+    expect(countWordsInNode(block)).toBe(3);
+  });
+
   it('count the expected words across every kind of block', () => {
     expect(countWordsInJSON(everyBlock)).toBe(16);
   });

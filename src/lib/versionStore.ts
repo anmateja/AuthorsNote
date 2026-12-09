@@ -1,4 +1,3 @@
-import JSZip from 'jszip';
 import type { DesktopApi } from './desktop';
 import {
   isLive, newestFirst, recoveryPointsToThin, toTombstone, VERSION_ID, VERSION_SCHEMA, withoutExpired, type VersionMeta,
@@ -109,6 +108,7 @@ const snapshotName = (id: string) => `${id}.json.gz`;
 async function makeDump(
   historyId: string, records: VersionMeta[], readSnapshot: (id: string) => Promise<Uint8Array>,
 ): Promise<Uint8Array> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   zip.file(DUMP_INDEX, JSON.stringify({ format: DUMP_FORMAT, schemaVersion: VERSION_SCHEMA, historyId, versions: records }, null, 2));
   for (const record of records.filter(isLive)) zip.file(snapshotName(record.id), await readSnapshot(record.id));
@@ -116,6 +116,7 @@ async function makeDump(
 }
 
 async function readDump(historyId: string, dump: Uint8Array) {
+  const { default: JSZip } = await import('jszip');
   const zip = await JSZip.loadAsync(dump);
   const data = JSON.parse(await zip.file(DUMP_INDEX)?.async('string') ?? '{}') as { format?: string; historyId?: string; versions?: VersionMeta[] };
   if (data.format !== DUMP_FORMAT || !Array.isArray(data.versions)) throw new Error("This isn't an AuthorsNote history dump.");

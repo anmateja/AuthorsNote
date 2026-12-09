@@ -4,7 +4,7 @@ import { DocList } from '../components/DocList';
 import { Icon } from '../components/Icon';
 import { ImportButton } from '../components/ImportButton';
 import { ProjectVersions } from '../components/ProjectVersions';
-import { actions, projectDaily, projectGoalFor, useAppState, type Project as ProjectType } from '../lib/store';
+import { actions, projectDaily, projectGoalFor, useAppStore, type Project as ProjectType } from '../lib/store';
 import { desktop, isDesktop } from '../lib/desktop';
 import { EXPORT_FORMATS, type ExportFormat } from '../lib/exportFormats';
 import type { ExportContainer } from '../lib/projectExport';
@@ -16,7 +16,7 @@ const report = (what: string) => (e: unknown) => alert(`${what}: ${e instanceof 
 
 export function Project() {
   const { id = '' } = useParams();
-  const project = useAppState().projects[id];
+  const project = useAppStore((s) => s.projects[id]);
 
   if (!project) {
     return (
@@ -65,7 +65,8 @@ function MissingFolder({ project }: { project: ProjectType }) {
 }
 
 function ProjectView({ project }: { project: ProjectType }) {
-  const { docs, docLog } = useAppState();
+  const docs = useAppStore((s) => s.docs);
+  const docLog = useAppStore((s) => s.docLog);
   const { newDocIn } = useDocCommands();
   const navigate = useNavigate();
 

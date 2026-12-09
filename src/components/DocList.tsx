@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ExportMenu } from './ExportMenu';
 import { Icon } from './Icon';
-import { actions, getState, useAppState, type WritingDoc } from '../lib/store';
+import { actions, getState, useAppStore, type WritingDoc } from '../lib/store';
 import { desktop, dirName } from '../lib/desktop';
 import { fmtNum } from '../lib/dates';
 
@@ -82,7 +82,7 @@ export function DocList({ docs }: { docs: WritingDoc[] }) {
 
 /** Picks a project from a menu: the keyboard-friendly way to do what dragging does. */
 function MoveMenu({ doc }: { doc: WritingDoc }) {
-  const { projects } = useAppState();
+  const projects = useAppStore((s) => s.projects);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
