@@ -10,6 +10,8 @@ import { handToEditor, type ComposeSession, type ComposeView } from '../lib/comp
 import { fmtNum } from '../lib/dates';
 import { actions, useAppStore, type WritingDoc } from '../lib/store';
 import { versionLabel, type VersionMeta } from '../lib/versions';
+import { MessageCard } from '../components/MessageCard';
+import { DocNotFound } from '../components/write/DocScreens';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -38,18 +40,17 @@ export function Compose() {
     return () => { stale = true; };
   }, [ready, doc?.id]);
 
-  if (!doc) return <div className="page"><p>This document isn't in your list. <Link to="/">Back to your documents</Link></p></div>;
+  if (!doc) return <DocNotFound />;
   if (!ready) return <div className="page"><p className="muted">Loading…</p></div>;
   if (failed) {
     return (
-      <div className="page">
-        <h1 className="page-title">Compose a new draft</h1>
-        <p role="alert">Couldn't open this composition: {failed}</p>
-        <div className="compose-actions">
+      <MessageCard title="Couldn't open this composition" role="alert">
+        <p className="muted">{failed}</p>
+        <div className="setting-actions">
           <Link className="btn" to={`/write/${doc.id}`}>Back to writing</Link>
           <button className="btn" onClick={() => { if (confirm('Start over? The choices saved for this composition will be lost.')) actions.endCompose(doc.id).then(() => { setFailed(null); setSession(null); }, (e) => setFailed(message(e))); }}>Start over</button>
         </div>
-      </div>
+      </MessageCard>
     );
   }
   if (session === undefined) return <div className="page"><p className="muted">Loading…</p></div>;

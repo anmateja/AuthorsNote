@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { DocList } from '../components/DocList';
 import { Icon } from '../components/Icon';
+import { MessageCard } from '../components/MessageCard';
 import { ImportButton } from '../components/ImportButton';
 import { ProjectVersions } from '../components/ProjectVersions';
 import { actions, projectDaily, projectGoalFor, useAppStore, type Project as ProjectType } from '../lib/store';
@@ -20,13 +21,9 @@ export function Project() {
 
   if (!project) {
     return (
-      <div className="page">
-        <div className="card">
-          <h1 className="page-title">Project not found</h1>
-          <p className="muted">It may have been deleted, or it's in a different browser.</p>
-          <Link className="btn" to="/">Back to home</Link>
-        </div>
-      </div>
+      <MessageCard title="Project not found" backHome>
+        <p className="muted">It may have been deleted, or it's in a different browser.</p>
+      </MessageCard>
     );
   }
   if (project.status === 'loading') return <div className="page"><p className="muted">Opening {project.name}…</p></div>;
@@ -38,29 +35,26 @@ export function Project() {
 function MissingFolder({ project }: { project: ProjectType }) {
   const navigate = useNavigate();
   return (
-    <div className="page">
-      <div className="card">
-        <h1 className="page-title">Can't find "{project.name}"</h1>
-        <p className="muted">The folder was moved, renamed or deleted outside AuthorsNote. It was last at:</p>
-        <div className="path-box"><Icon name="folder" /> <span>{project.dirPath}</span></div>
-        <div className="setting-actions">
-          <button className="btn primary" onClick={() => actions.openProjectFolder().catch(report("Couldn't open the folder"))}>
-            Find the folder…
-          </button>
-          <button
-            className="btn"
-            onClick={() => {
-              if (confirm(`Remove "${project.name}" and its documents from your lists?`)) {
-                actions.removeProjectFromList(project.id);
-                navigate('/');
-              }
-            }}
-          >
-            Remove from list
-          </button>
-        </div>
+    <MessageCard title={`Can't find "${project.name}"`}>
+      <p className="muted">The folder was moved, renamed or deleted outside AuthorsNote. It was last at:</p>
+      <div className="path-box"><Icon name="folder" /> <span>{project.dirPath}</span></div>
+      <div className="setting-actions">
+        <button className="btn primary" onClick={() => actions.openProjectFolder().catch(report("Couldn't open the folder"))}>
+          Find the folder…
+        </button>
+        <button
+          className="btn"
+          onClick={() => {
+            if (confirm(`Remove "${project.name}" and its documents from your lists?`)) {
+              actions.removeProjectFromList(project.id);
+              navigate('/');
+            }
+          }}
+        >
+          Remove from list
+        </button>
       </div>
-    </div>
+    </MessageCard>
   );
 }
 
