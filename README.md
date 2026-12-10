@@ -302,6 +302,7 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 - `src/lib/extensions.ts`: TipTap editor extensions shared by the editor, import and export
 - `src/components/WordsChart.tsx`: bar chart with a table view
 - `src/pages/`: Home, Metrics, Settings, Write
+- `src/components/write/`: parts of the Write page: its header, status bar, the screens shown instead of a document that can't be opened, and typewriter scrolling
 - `src/lib/desktop.ts`: the desktop API's types, and the `.nwd` file format
 - `src/lib/metricsData.ts`: the word-count backup file format and the "keep the larger number" merge
 - `src/lib/projectExport.ts`: exporting a whole project as a folder or zip
