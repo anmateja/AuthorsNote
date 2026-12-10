@@ -7,7 +7,7 @@ import { clampMinutes } from '../sprint';
 import { EMPTY_DOC } from '../emptyDoc';
 import { cleanCustomFormat, type CustomFormat } from '../customFormat';
 import type { DayKey } from '../dates';
-import { SPELL_LANGUAGE_NAMES } from '../desktop';
+import { desktop, SPELL_LANGUAGE_NAMES } from '../desktop';
 import {
   clampSplit, DEFAULT_SETTINGS, setState, state, type AppState, type DocLog, type Project, type Settings, type WritingDoc,
 } from './state';
@@ -159,4 +159,27 @@ export function write(key: string, value: unknown): boolean {
     });
     return false;
   }
+}
+
+// ---------- asking the browser to keep this site's data ----------
+
+let askedToPersist = false;
+
+/**
+ * Asks the browser not to clear this site's data under storage pressure. That's
+ * up to the browser, and Firefox asks the writer. It covers the documents too,
+ * since a browser clears a site's data all together.
+ */
+export function requestPersistentStorage() {
+  if (desktop || askedToPersist) return;
+  askedToPersist = true;
+  void askToKeepData().then((kept) => {
+    if (!kept) setState({ storageAtRisk: true });
+  });
+}
+
+/** Whether the browser agreed. One too old to be asked counts as agreeing, since nothing can be done about it. */
+export async function askToKeepData(): Promise<boolean> {
+  if (!navigator.storage?.persist) return true;
+  return navigator.storage.persist().catch(() => false);
 }

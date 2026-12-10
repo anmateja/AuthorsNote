@@ -273,3 +273,6 @@ export const documentActions = {
     if (state.settings.lastEditedId !== id) updateSettings({ lastEditedId: id });
   },
 };
+
+/** Desktop: the folder new documents will be saved in (for display). */
+export const resolveSaveDir = () => (desktop ? saveDir() : Promise.resolve(null));

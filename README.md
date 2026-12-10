@@ -279,14 +279,15 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 ## Code map
 
 - `src/lib/store/`: the app's store, started by `initStore()` in `src/main.tsx`
-  - `index.ts`: `initStore()`, and the actions not yet in their own module: compose, settings
+  - `index.ts`: `initStore()`, desktop startup, catching up with the browser app's other tabs, and `actions`, which puts together the actions below
   - `documents.ts`: storing documents, their desktop files, words credited to them (word-count deltas live here), and the document actions
   - `versions.ts`: saving, listing and restoring versions and project versions
   - `projects.ts`: storing projects, their desktop folders, the project actions, goals and daily counts
+  - `compose.ts`: an unfinished composition, kept with the document's version history
   - `history.ts`: where version history is kept, and what happens to it when a document goes
-  - `settings.ts`: changing settings
+  - `settings.ts`: the settings actions, the colour theme, and the notices about stored data
   - `state.ts`: the state's shape, defaults and subscriptions
-  - `persistence.ts`: localStorage, and setting aside stored data that can't be read
+  - `persistence.ts`: localStorage, setting aside stored data that can't be read, and asking the browser to keep it
   - `fileQueue.ts`: the desktop file queue, save states and saving before closing
 - `src/lib/wordcount.ts`: word counting, using the definition of a word in `electron/words.mjs`
 - `src/lib/versions.ts`: version history's records, snapshots and how an entry describes itself

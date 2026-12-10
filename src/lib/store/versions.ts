@@ -16,31 +16,11 @@ import {
 } from '../projectVersions';
 import { putMakingRoom, thinRecoveryPoints } from '../versionStore';
 import { errorText, newId, setState, state, type WritingDoc } from './state';
+import { requestPersistentStorage } from './persistence';
 import { enqueueFileTask } from './fileQueue';
 import { putDoc, updateDoc } from './documents';
 import { canStoreVersions, historyRef, projectRef, requireHistory, versions } from './history';
 import { actions } from './index';
-
-let askedToPersist = false;
-
-/**
- * Asks the browser not to clear this site's data under storage pressure. That's
- * up to the browser, and Firefox asks the writer. It covers the documents too,
- * since a browser clears a site's data all together.
- */
-export function requestPersistentStorage() {
-  if (desktop || askedToPersist) return;
-  askedToPersist = true;
-  void askToKeepData().then((kept) => {
-    if (!kept) setState({ storageAtRisk: true });
-  });
-}
-
-/** Whether the browser agreed. One too old to be asked counts as agreeing, since nothing can be done about it. */
-export async function askToKeepData(): Promise<boolean> {
-  if (!navigator.storage?.persist) return true;
-  return navigator.storage.persist().catch(() => false);
-}
 
 /** A failed recovery point gets one mention until one succeeds again, as they're saved without being asked for. */
 let warnedAboutRecovery = false;
