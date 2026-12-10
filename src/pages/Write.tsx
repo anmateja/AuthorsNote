@@ -1,8 +1,7 @@
-import { Fragment, useCallback, useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { JSONContent } from '@tiptap/core';
-import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
 import { Toolbar } from '../components/Toolbar';
 import { FindBar } from '../components/FindBar';
@@ -17,22 +16,22 @@ import { SaveVersionDialog } from '../components/SaveVersionDialog';
 import { VersionPanel } from '../components/VersionPanel';
 import { VersionPreview } from '../components/VersionPreview';
 import { baseExtensions } from '../lib/extensions';
-import { takeFromCompose } from '../lib/compose';
-import { isDeletionToKeep, KeepCreditDelete, restoreContent } from '../lib/credit';
+import { isDeletionToKeep, KeepCreditDelete } from '../lib/credit';
 import { FindReplace, getFind, setFind } from '../lib/findReplace';
 import { contentProblem } from '../lib/contentCheck';
 import { actions, getState, useAppStore, type WritingDoc } from '../lib/store';
-import type { MenuCommand } from '../lib/desktop';
 import { useDocLock } from '../lib/docLock';
-import { desktop, isDesktop } from '../lib/desktop';
+import { isDesktop } from '../lib/desktop';
 import { ESC_OVERLAYS } from '../lib/focusMode';
-import { RECOVERY_REASONS, versionLabel, type Snapshot, type VersionMeta } from '../lib/versions';
+import { RECOVERY_REASONS } from '../lib/versions';
 import { CantOpen, DocNotFound, MissingFile, OpenElsewhere } from '../components/write/DocScreens';
 import { StatusBar } from '../components/write/StatusBar';
 import { WriteHeader } from '../components/write/WriteHeader';
 import { useTypewriterScroll } from '../components/write/useTypewriterScroll';
 import { useAutosave } from '../components/write/useAutosave';
 import { useRecoveryPoints } from '../components/write/useRecoveryPoints';
+import { useVersionActions } from '../components/write/useVersionActions';
+import { useDesktopMenu } from '../components/write/useDesktopMenu';
 
 /**
  * The editor page. `/write/:id` shows one document. `/write/:id?with=:other`
@@ -290,119 +289,10 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
 
   useTypewriterScroll(editor, active && focus && typewriter);
 
-  // ---------- version history ----------
-  const [versionsOpen, setVersionsOpen] = useState(false);
-  const [preview, setPreview] = useState<{ version: VersionMeta; snapshot: Snapshot; comparing: boolean } | null>(null);
-  // The save dialog, when it's open, with the versions to check its name against.
-  const [namingVersion, setNamingVersion] = useState<VersionMeta[] | null>(null);
-  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-  const openSaveVersion = async () => {
-    // The name check is only a courtesy, so failing to list versions doesn't stop the dialog.
-    setNamingVersion(await actions.listVersions(doc.id).catch(() => []));
-  };
-
-  const closeSaveVersion = useCallback(() => {
-    setNamingVersion(null);
-    editor?.commands.focus();
-  }, [editor]);
-
-  const saveVersion = async (details: { name: string; note: string }) => {
-    closeSaveVersion();
-    saveNow();
-    try {
-      await actions.saveVersion(doc.id, details);
-      versionsSaved();
-      setNotice(details.name ? `Saved the version "${details.name}".` : 'Saved a version.');
-    } catch (e) {
-      setNotice(`Couldn't save the version, but your document is still being saved as normal. ${message(e)}`);
-    }
-  };
-
-  const previewVersion = async (version: VersionMeta, comparing = false) => {
-    try {
-      const snapshot = await actions.readVersion(doc.id, version.id);
-      if (editor) editor.schema.nodeFromJSON(snapshot.content).check();
-      setPreview({ version, snapshot, comparing });
-    } catch (e) {
-      setNotice(`Couldn't open that version: ${message(e)}`);
-    }
-  };
-
-  /**
-   * Keeps the current text as a recovery point, then replaces it with the version
-   * in one undoable step. Typing is paused meanwhile, so nothing written during
-   * the wait can fall between the recovery point and the restore.
-   */
-  const restoreVersion = async (version: VersionMeta) => {
-    const e = editorRef.current;
-    if (!e) return;
-    const label = versionLabel(version);
-    e.setEditable(false, false);
-    try {
-      saveNow();
-      const snapshot = await actions.readVersion(doc.id, version.id);
-      // Checked again by restoreContent, but this way a bad version is found before anything is saved.
-      e.schema.nodeFromJSON(snapshot.content).check();
-      await actions.saveVersion(doc.id, { kind: 'recovery', name: `Before restoring "${label}"` });
-      if (e.isDestroyed) return;
-      restoreContent(e, snapshot.content);
-      // The restored text is already in the history, so leaving now needn't keep it again.
-      forgetChanges();
-      setPreview(null);
-      versionsSaved();
-      setNotice(`Restored "${label}". Press Ctrl+Z to undo. Today's word count hasn't changed.`);
-    } catch (err) {
-      setNotice(`Couldn't restore that version, so your document hasn't changed. ${message(err)}`);
-    } finally {
-      if (!e.isDestroyed) {
-        e.setEditable(true, false);
-        e.commands.focus();
-      }
-    }
-  };
-
-  /**
-   * Applies a finished composition the way a restore is applied: one undoable step that
-   * earns no credit. A saved version on each side of it means the writer can always find
-   * both. If it fails before the step, the document is unchanged and the composition stays.
-   */
-  const applyComposed = async (e: Editor, content: JSONContent) => {
-    e.setEditable(false, false);
-    try {
-      saveNow();
-      e.schema.nodeFromJSON(content).check();
-      await actions.saveVersion(doc.id, { name: 'Before composing' });
-      if (e.isDestroyed) return;
-      restoreContent(e, content);
-      forgetChanges();
-      saveNow();
-      versionsSaved();
-      await actions.endCompose(doc.id).catch(() => {});
-      try {
-        await actions.saveVersion(doc.id, { name: 'After composing' });
-        versionsSaved();
-        setNotice("Your new draft is ready. Press Ctrl+Z to undo. Today's word count hasn't changed. Read it through, and use Find and replace for any names that changed.");
-      } catch (err) {
-        setNotice(`Your new draft is ready, but the version "After composing" couldn't be saved. ${message(err)}`);
-      }
-    } catch (err) {
-      setNotice(`Couldn't apply your new draft, so your document hasn't changed. Your choices are still saved. ${message(err)}`);
-    } finally {
-      if (!e.isDestroyed) {
-        e.setEditable(true, false);
-        e.commands.focus();
-      }
-    }
-  };
-
-  useEffect(() => {
-    if (!editor) return;
-    const composed = takeFromCompose(doc.id);
-    if (composed) void applyComposed(editor, composed);
-    // Once, when the editor is ready: this takes the draft, so there's nothing to do on later renders.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor]);
+  const {
+    versionsOpen, setVersionsOpen, preview, setPreview, namingVersion,
+    openSaveVersion, closeSaveVersion, saveVersion, previewVersion, restoreVersion,
+  } = useVersionActions({ docId: doc.id, editor, editorRef, saveNow, forgetChanges, versionsSaved, setNotice });
 
   const saveAs = async () => {
     flush();
@@ -415,7 +305,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   };
 
   // Desktop File menu: Save, Save As and Export act on this document, while it's the active side.
-  const onMenuCommand = useEffectEvent((command: MenuCommand) => {
+  useDesktopMenu(active, (command) => {
     if (command === 'save') flush();
     else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
     else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
@@ -425,10 +315,6 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     else if (command === 'versions') setVersionsOpen((open) => !open);
     else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
   });
-  useEffect(() => {
-    if (!desktop || !active) return;
-    return desktop.onMenu(onMenuCommand);
-  }, [active]);
 
   useEffect(() => {
     if (!notice) return;
