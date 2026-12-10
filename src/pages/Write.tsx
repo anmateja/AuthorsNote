@@ -16,27 +16,23 @@ import { FocusBanner, FocusControls } from '../components/FocusOverlay';
 import { SaveVersionDialog } from '../components/SaveVersionDialog';
 import { VersionPanel } from '../components/VersionPanel';
 import { VersionPreview } from '../components/VersionPreview';
-import { sprintActions } from '../lib/sprint';
 import { baseExtensions } from '../lib/extensions';
-import { countWordsInNode } from '../lib/wordcount';
 import { takeFromCompose } from '../lib/compose';
-import { CreditTracker, isDeletionToKeep, KeepCreditDelete, restoreContent } from '../lib/credit';
+import { isDeletionToKeep, KeepCreditDelete, restoreContent } from '../lib/credit';
 import { FindReplace, getFind, setFind } from '../lib/findReplace';
 import { contentProblem } from '../lib/contentCheck';
-import { actions, getSaveState, getState, registerFlusher, useAppStore, type WritingDoc } from '../lib/store';
-import { createStore } from '../lib/createStore';
+import { actions, getState, useAppStore, type WritingDoc } from '../lib/store';
 import type { MenuCommand } from '../lib/desktop';
 import { useDocLock } from '../lib/docLock';
-import { todayKey } from '../lib/dates';
 import { desktop, isDesktop } from '../lib/desktop';
 import { ESC_OVERLAYS } from '../lib/focusMode';
-import { IDLE_MS, RECOVERY_REASONS, versionLabel, type Snapshot, type VersionMeta } from '../lib/versions';
+import { RECOVERY_REASONS, versionLabel, type Snapshot, type VersionMeta } from '../lib/versions';
 import { CantOpen, DocNotFound, MissingFile, OpenElsewhere } from '../components/write/DocScreens';
-import { StatusBar, type LiveCount } from '../components/write/StatusBar';
+import { StatusBar } from '../components/write/StatusBar';
 import { WriteHeader } from '../components/write/WriteHeader';
 import { useTypewriterScroll } from '../components/write/useTypewriterScroll';
-
-const SAVE_DELAY_MS = 400;
+import { useAutosave } from '../components/write/useAutosave';
+import { useRecoveryPoints } from '../components/write/useRecoveryPoints';
 
 /**
  * The editor page. `/write/:id` shows one document. `/write/:id?with=:other`
@@ -163,47 +159,9 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   const navigate = useNavigate();
   const location = useLocation();
   const [notice, setNotice] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
-  const [saved, setSaved] = useState(true);
   const [findOpened, setFindOpened] = useState(0); // 0 is closed; goes up each time it's asked for
-  const timer = useRef<number | undefined>(undefined);
-  const editorRef = useRef<Editor | null>(null);
-  const tracker = useRef<CreditTracker | null>(null);
-  // Credit earned (or lost) since the last save; added to today's total on save.
-  const pendingCredit = useRef(0);
-  // Changes with every keystroke, so it's kept out of this component's state. Only the status bar reads it.
-  const [live] = useState(() => createStore<LiveCount>({ words: doc.wordCount, pending: 0 }));
-  const [versionsChanged, setVersionsChanged] = useState(0);
-  // The text has changed since the last recovery point, and the timer for the next.
-  const changedSincePoint = useRef(false);
-  const idleTimer = useRef<number | undefined>(undefined);
-
-  const flush = useCallback(() => {
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-    const editor = editorRef.current;
-    if (!editor) return;
-    const json = editor.state.doc.toJSON();
-    actions.saveContent(doc.id, json, countWordsInNode(editor.state.doc), pendingCredit.current);
-    pendingCredit.current = 0;
-    live.set({ pending: 0 });
-    setSaved(true);
-  }, [doc.id, live]);
-
-  /** Saves a recovery point, in the background, and shows it if the list is open. */
-  const keepRecoveryPoint = useCallback((name: string, kept?: { content: JSONContent; wordCount: number }) => {
-    void actions.saveRecoveryPoint(doc.id, name, kept).then((version) => {
-      if (version) setVersionsChanged((n) => n + 1);
-    });
-  }, [doc.id]);
-
-  /** The writer has stopped for now. If they've changed anything, it's kept. */
-  const endOfWriting = useCallback((name: string) => {
-    window.clearTimeout(idleTimer.current);
-    if (timer.current !== undefined) flush();
-    if (!changedSincePoint.current) return;
-    changedSincePoint.current = false;
-    keepRecoveryPoint(name);
-  }, [flush, keepRecoveryPoint]);
+  const { saved, live, editorRef, flush, saveNow, start, track, edited } = useAutosave(doc.id, doc.wordCount);
+  const { versionsChanged, versionsSaved, keepRecoveryPoint, noteChange, forgetChanges } = useRecoveryPoints(doc.id, saveNow);
 
   const editor = useEditor({
     extensions: [
@@ -217,26 +175,14 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     autofocus: active ? 'end' : false,
     editorProps: { attributes: { class: 'prose', spellcheck: 'true' } },
     onTransaction: ({ editor: e, transaction }) => {
-      const t = tracker.current;
-      if (!t || !transaction.docChanged) return;
-      const today = (getState().daily[todayKey()] ?? 0) + pendingCredit.current;
-      const wordsBefore = t.words;
-      const credit = t.apply(transaction, e.state, today);
-      if (isDeletionToKeep(transaction, wordsBefore, t.words)) {
-        keepRecoveryPoint(RECOVERY_REASONS.deletion, { content: transaction.before.toJSON(), wordCount: wordsBefore });
+      const words = track(transaction, e.state);
+      if (words && isDeletionToKeep(transaction, words.wordsBefore, words.wordsAfter)) {
+        keepRecoveryPoint(RECOVERY_REASONS.deletion, { content: transaction.before.toJSON(), wordCount: words.wordsBefore });
       }
-      pendingCredit.current += credit;
-      sprintActions.record(credit);
-      live.set({ words: t.words, pending: pendingCredit.current });
     },
     onUpdate: ({ editor: e }) => {
-      editorRef.current = e;
-      setSaved(false);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(flush, SAVE_DELAY_MS);
-      changedSincePoint.current = true;
-      window.clearTimeout(idleTimer.current);
-      idleTimer.current = window.setTimeout(() => endOfWriting(RECOVERY_REASONS.idle), IDLE_MS);
+      edited(e);
+      noteChange();
     },
   });
 
@@ -244,34 +190,14 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   // twice and discards one editor, whose onCreate would update a page that never mounted.
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    editorRef.current = editor;
-    tracker.current = new CreditTracker(editor.state);
-    // Content may be normalised on load; re-baseline so that isn't counted as writing.
-    actions.rebaseline(doc.id, tracker.current.words);
-    live.set({ words: tracker.current.words, pending: 0 });
+    const words = start(editor);
     // Catches what a crash, or a browser tab closing, left no time to keep. In the editor's
     // form, not the stored one, so it matches this text if the writer later returns to it.
-    keepRecoveryPoint(RECOVERY_REASONS.opened, { content: editor.getJSON(), wordCount: tracker.current.words });
-  }, [editor, doc.id, keepRecoveryPoint, live]);
-
-  // Lets the desktop app save this editor before the window closes.
-  useEffect(() => registerFlusher(() => endOfWriting(RECOVERY_REASONS.closed)), [endOfWriting]);
+    keepRecoveryPoint(RECOVERY_REASONS.opened, { content: editor.getJSON(), wordCount: words });
+  }, [editor, start, keepRecoveryPoint]);
 
   // The Write link in the top bar comes back to the side last worked in.
   useEffect(() => { if (active) actions.markOpened(doc.id); }, [active, doc.id]);
-
-  useEffect(() => {
-    const onUnload = (e: BeforeUnloadEvent) => {
-      if (timer.current !== undefined) flush();
-      // Has the browser ask before leaving. The desktop app asks in its own way, and this would stop it closing.
-      if (!desktop && getSaveState(doc.id) === 'failed') e.preventDefault();
-    };
-    window.addEventListener('beforeunload', onUnload);
-    return () => {
-      window.removeEventListener('beforeunload', onUnload);
-      endOfWriting(RECOVERY_REASONS.closed);
-    };
-  }, [doc.id, flush, endOfWriting]);
 
   const openFind = useCallback(() => setFindOpened((n) => n + 1), []);
 
@@ -370,7 +296,6 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   // The save dialog, when it's open, with the versions to check its name against.
   const [namingVersion, setNamingVersion] = useState<VersionMeta[] | null>(null);
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  const saveNow = () => { if (timer.current !== undefined) flush(); };
 
   const openSaveVersion = async () => {
     // The name check is only a courtesy, so failing to list versions doesn't stop the dialog.
@@ -387,7 +312,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     saveNow();
     try {
       await actions.saveVersion(doc.id, details);
-      setVersionsChanged((n) => n + 1);
+      versionsSaved();
       setNotice(details.name ? `Saved the version "${details.name}".` : 'Saved a version.');
     } catch (e) {
       setNotice(`Couldn't save the version, but your document is still being saved as normal. ${message(e)}`);
@@ -423,10 +348,9 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
       if (e.isDestroyed) return;
       restoreContent(e, snapshot.content);
       // The restored text is already in the history, so leaving now needn't keep it again.
-      changedSincePoint.current = false;
-      window.clearTimeout(idleTimer.current);
+      forgetChanges();
       setPreview(null);
-      setVersionsChanged((n) => n + 1);
+      versionsSaved();
       setNotice(`Restored "${label}". Press Ctrl+Z to undo. Today's word count hasn't changed.`);
     } catch (err) {
       setNotice(`Couldn't restore that version, so your document hasn't changed. ${message(err)}`);
@@ -451,14 +375,13 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
       await actions.saveVersion(doc.id, { name: 'Before composing' });
       if (e.isDestroyed) return;
       restoreContent(e, content);
-      changedSincePoint.current = false;
-      window.clearTimeout(idleTimer.current);
+      forgetChanges();
       saveNow();
-      setVersionsChanged((n) => n + 1);
+      versionsSaved();
       await actions.endCompose(doc.id).catch(() => {});
       try {
         await actions.saveVersion(doc.id, { name: 'After composing' });
-        setVersionsChanged((n) => n + 1);
+        versionsSaved();
         setNotice("Your new draft is ready. Press Ctrl+Z to undo. Today's word count hasn't changed. Read it through, and use Find and replace for any names that changed.");
       } catch (err) {
         setNotice(`Your new draft is ready, but the version "After composing" couldn't be saved. ${message(err)}`);
@@ -541,7 +464,7 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
           onClose={() => setFindOpened(0)}
           onNotice={setNotice}
           onBeforeReplaceAll={() => {
-            if (timer.current !== undefined) flush();
+            saveNow();
             keepRecoveryPoint(RECOVERY_REASONS.replaceAll);
           }}
         />
