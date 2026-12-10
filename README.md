@@ -278,7 +278,11 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 
 ## Code map
 
-- `src/lib/store.ts`: app state, localStorage persistence and all the actions (word-count deltas live here)
+- `src/lib/store/`: the app's store, started by `initStore()` in `src/main.tsx`
+  - `index.ts`: all the actions (word-count deltas live here)
+  - `state.ts`: the state's shape, defaults and subscriptions
+  - `persistence.ts`: localStorage, and setting aside stored data that can't be read
+  - `fileQueue.ts`: the desktop file queue, save states and saving before closing
 - `src/lib/wordcount.ts`: word counting, using the definition of a word in `electron/words.mjs`
 - `src/lib/versions.ts`: version history's records, snapshots and how an entry describes itself
 - `src/lib/versionStore.ts`: where versions are kept (IndexedDB, or a folder beside the document)

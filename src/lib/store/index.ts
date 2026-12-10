@@ -1,320 +1,39 @@
-import { useSyncExternalStore } from 'react';
-import { useStore } from './createStore';
-import { clampMinutes, DEFAULT_SPRINT_MINUTES } from './sprint';
+/**
+ * The app's store: its state, and the actions that change it and save it. The state's
+ * shape and defaults are in state.ts, localStorage in persistence.ts, and the desktop
+ * file queue in fileQueue.ts. Nothing happens on import: main.tsx calls initStore().
+ */
 import type { JSONContent } from '@tiptap/core';
-import { EMPTY_DOC } from './emptyDoc';
-import { cleanCustomFormat, type CustomFormat } from './customFormat';
-import { todayKey, toMonthKey, type DayKey, type MonthKey } from './dates';
-import { decodeSources, decodeWork, emptyWork, encodeSources, encodeWork, type ComposeSession, type ComposeSource, type ComposeSources, type ComposeWork } from './compose';
-import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject, SPELL_LANGUAGE_NAMES, type SpellLanguage } from './desktop';
+import { clampMinutes } from '../sprint';
+import { EMPTY_DOC } from '../emptyDoc';
+import { cleanCustomFormat, type CustomFormat } from '../customFormat';
+import { todayKey, toMonthKey, type DayKey, type MonthKey } from '../dates';
+import { decodeSources, decodeWork, emptyWork, encodeSources, encodeWork, type ComposeSession, type ComposeSource, type ComposeSources, type ComposeWork } from '../compose';
+import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject, type SpellLanguage } from '../desktop';
 import {
   decodeSnapshot, describeChange, encodeSnapshot, hashContent, holdsContent, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
-} from './versions';
+} from '../versions';
 import {
   nameBeforeRestoring, planRestore, projectVersionLabel, type PlanDoc, type ProjectVersion, type ProjectVersionEntry, type RestoreItem,
-} from './projectVersions';
+} from '../projectVersions';
 import {
   createDesktopStore, createIndexedDbStore, putMakingRoom, thinRecoveryPoints, type HistoryRef, type ProjectRef, type VersionStore,
-} from './versionStore';
+} from '../versionStore';
+import {
+  clampSplit, DEFAULT_GOAL, errorText, newId, setState, state,
+  type AppState, type DocLog, type Project, type Settings, type SplitSide, type Theme, type WritingDoc,
+} from './state';
+import {
+  DAILY_KEY, DOC_LOG_KEY, DOC_PREFIX, forgetSetAside, load, loadSettings, PROJECT_PREFIX, readDaily, readDocEntry, readDocLog,
+  readProjectEntry, SETTINGS_KEY, startReporting, write,
+} from './persistence';
+import { enqueueFileTask, scheduleFileSave, setSaveState } from './fileQueue';
 
-/**
- * Where a document's content is:
- * - web app: in localStorage with everything else (status is always 'ready').
- * - desktop app: in its own .nwd file at `filePath`. localStorage keeps only the
- *   list entry, and the content is read from the file at startup ('loading'),
- *   or marked 'missing' if the file has gone.
- */
-export type DocStatus = 'ready' | 'loading' | 'missing';
-
-/** Whether a document's latest text has reached its storage. See getSaveState. */
-export type SaveState = 'saved' | 'saving' | 'failed';
-
-export interface WritingDoc {
-  id: string;
-  title: string;
-  content: JSONContent;
-  wordCount: number;
-  createdAt: number;
-  updatedAt: number;
-  /** Desktop only: the .nwd file holding this document. */
-  filePath?: string;
-  /** Desktop only: the file name was chosen by the app, so it follows the title when renamed. */
-  autoNamed?: boolean;
-  status?: DocStatus;
-  /**
-   * Desktop: the file is there but can't be read, and why. Its status is 'missing' too, as
-   * everything that keeps away from a missing file should keep away from this one.
-   */
-  unreadable?: string;
-  /** The project this document belongs to, if any. */
-  projectId?: string | null;
-  /** The line that marks a scene break in this document, for composing. See matchesSceneMarker. */
-  sceneMarker?: string;
-  /**
-   * Identifies its version history, and is added when the first version is saved.
-   * On the desktop it's also in the .nwd file and its history folder, so a folder
-   * left by some other document of the same name is never mistaken for this one's.
-   */
-  historyId?: string;
-}
-
-/**
- * A group of documents with its own name, description and goals.
- * On the desktop it's a folder (`dirPath`) holding project.json and the
- * project's .nwd files. In the browser it's a record in localStorage.
- */
-export interface Project {
-  id: string;
-  name: string;
-  description: string;
-  /** Word goal per month, like Settings.goals. Missing months default to DEFAULT_GOAL. */
-  goals: Record<MonthKey, number>;
-  createdAt: number;
-  dirPath?: string;
-  status?: DocStatus;
-}
-
-/**
- * Words credited to one document per day. Project metrics add these up by
- * `projectId`, so moving a document moves its history, and a deleted document's
- * words still count towards its project, just as they stay in the daily totals.
- */
-export interface DocLog {
-  projectId: string | null;
-  days: Record<DayKey, number>;
-}
-
-export interface Settings {
-  /** Word goal per month, keyed "YYYY-MM". Missing months default to DEFAULT_GOAL. */
-  goals: Record<MonthKey, number>;
-  /** Start date for the "total since" figure; null means the 1st of the current month. */
-  countSince: DayKey | null;
-  lastEditedId: string | null;
-  weekStartsOn: 0 | 1;
-  /** Desktop only: folder new documents are saved in; null means Documents\AuthorsNote. */
-  defaultSaveDir: string | null;
-  /** Desktop only: the folder the last open/save/export dialog ended up in. */
-  lastDir: string | null;
-  /** Light or dark colours; null until chosen, meaning "follow the system setting". */
-  theme: Theme | null;
-  /** Formats the writer has made, in the order they were made. */
-  customFormats: CustomFormat[];
-  /** The writer ticked "Don't show this again" on the tip about typing in text messages. */
-  chatTipHidden: boolean;
-  /** The writer ticked "Don't show this again" on the warning that the browser may clear their work. */
-  storageWarningHidden: boolean;
-  /** Side by side: the left document's share of the width, from SPLIT_MIN to SPLIT_MAX. */
-  splitRatio: number;
-  /** Side by side: which side a newly opened document lands on. */
-  splitSide: SplitSide;
-  /** Focus mode: keep the line being written in the middle of the screen. */
-  typewriterMode: boolean;
-  /** Word sprints: the length last used, in minutes. */
-  sprintMinutes: number;
-  /** Desktop only: the dictionary to spell check with; null means the computer's language. */
-  spellLanguage: SpellLanguage | null;
-}
-
-export type SplitSide = 'left' | 'right';
-
-export const SPLIT_MIN = 0.2;
-export const SPLIT_MAX = 0.8;
-export const clampSplit = (ratio: unknown) =>
-  typeof ratio === 'number' && Number.isFinite(ratio) ? Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, ratio)) : 0.5;
-
-export type Theme = 'light' | 'dark';
-
-export interface AppState {
-  docs: Record<string, WritingDoc>;
-  projects: Record<string, Project>;
-  docLog: Record<string, DocLog>;
-  /** Net words credited per day: deletions subtract, but never below zero. */
-  daily: Record<DayKey, number>;
-  settings: Settings;
-  storageError: string | null;
-  /** The browser hasn't agreed to keep this site's data, and the writer hasn't closed the warning. */
-  storageAtRisk: boolean;
-  /** What couldn't be read from storage and was set aside, in words, for the writer. */
-  recoveredData: string[];
-}
-
-export const DEFAULT_GOAL = 50000;
-
-const PREFIX = 'nanowriter:';
-const DOC_PREFIX = `${PREFIX}doc:`;
-const PROJECT_PREFIX = `${PREFIX}project:`;
-const DOC_LOG_KEY = `${PREFIX}doclog`;
-const DAILY_KEY = `${PREFIX}daily`;
-const SETTINGS_KEY = `${PREFIX}settings`;
-/** Where stored data that can't be read is moved to, rather than being overwritten. */
-const CORRUPT_PREFIX = `${PREFIX}corrupt:`;
-
-const DEFAULT_SETTINGS: Settings = {
-  goals: {}, countSince: null, lastEditedId: null, weekStartsOn: 0, defaultSaveDir: null, lastDir: null, theme: null,
-  customFormats: [],
-  chatTipHidden: false,
-  storageWarningHidden: false,
-  splitRatio: 0.5,
-  splitSide: 'right',
-  typewriterMode: false,
-  sprintMinutes: DEFAULT_SPRINT_MINUTES,
-  spellLanguage: null,
-};
-
-/** Saved settings, with anything missing filled in and custom formats checked. */
-function loadSettings(): Settings {
-  const saved = { ...DEFAULT_SETTINGS, ...readStored<Partial<Settings>>(SETTINGS_KEY, isPlainObject, 'your settings') };
-  const formats = Array.isArray(saved.customFormats) ? saved.customFormats : [];
-  return {
-    ...saved,
-    customFormats: formats.map(cleanCustomFormat).filter((f): f is CustomFormat => !!f),
-    splitRatio: clampSplit(saved.splitRatio),
-    splitSide: saved.splitSide === 'left' ? 'left' : 'right',
-    typewriterMode: saved.typewriterMode === true,
-    sprintMinutes: clampMinutes(saved.sprintMinutes),
-    spellLanguage: saved.spellLanguage && saved.spellLanguage in SPELL_LANGUAGE_NAMES ? saved.spellLanguage : null,
-  };
-}
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const isDayCounts = (value: unknown) => isPlainObject(value) && Object.values(value).every(Number.isFinite);
-const isDocLog = (value: unknown) => isPlainObject(value) && Object.values(value).every((entry) => isPlainObject(entry) && isDayCounts(entry.days));
-const hasId = (value: unknown): value is Record<string, unknown> => isPlainObject(value) && typeof value.id === 'string' && !!value.id;
-/** A desktop list entry has no content, as that's in its file. Anything else without a document in it has lost its text. */
-const isStoredDoc = (value: unknown) =>
-  hasId(value) && (typeof value.filePath === 'string' || (isPlainObject(value.content) && value.content.type === 'doc'));
-
-/** What's been set aside since the writer last closed the notice. */
-const setAsideData = new Set<string>();
-/** Unreadable data there was no room to copy. It stays where it is, so nothing may write over it. */
-const protectedKeys = new Set<string>();
-let started = false;
-
-/**
- * Moves stored data that can't be read out of the way, so that the next save doesn't
- * replace it with an empty record and the writer can be told. It may still be repairable.
- */
-function setAside(key: string, raw: string, description: string) {
-  setAsideData.add(description);
-  try {
-    localStorage.setItem(`${CORRUPT_PREFIX}${Date.now()}:${key}`, raw);
-    localStorage.removeItem(key);
-    protectedKeys.delete(key);
-  } catch {
-    protectedKeys.add(key);
-  }
-  if (started) setState({ recoveredData: [...setAsideData] });
-}
-
-/** Reads a stored value, or gives null if there's none or it isn't what it should be. */
-function readStored<T>(key: string, isValid: (value: unknown) => boolean, description: string): T | null {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(key);
-  } catch {
-    return null; // Storage unavailable (private mode etc.), which is no sign of damage.
-  }
-  if (!raw) return null;
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (isValid(value)) return value as T;
-  } catch { /* set aside below */ }
-  setAside(key, raw, description);
-  return null;
-}
-
-const readDaily = () => readStored<Record<DayKey, number>>(DAILY_KEY, isDayCounts, 'your daily word counts');
-const readDocLog = () => readStored<Record<string, DocLog>>(DOC_LOG_KEY, isDocLog, 'your word counts per document');
-
-function readDocEntry(key: string): WritingDoc | null {
-  const doc = readStored<WritingDoc>(key, isStoredDoc, 'a document');
-  if (!doc) return null;
-  // Desktop list entries carry no content; it's read from the file by initDesktop().
-  return doc.filePath ? { ...doc, content: EMPTY_DOC, status: 'loading' } : { ...doc, status: 'ready' };
-}
-
-function readProjectEntry(key: string): Project | null {
-  const project = readStored<Project>(key, hasId, 'a project');
-  return project && { ...project, status: project.dirPath ? 'loading' : 'ready' };
-}
-
-function load(): AppState {
-  const docs: Record<string, WritingDoc> = {};
-  const projects: Record<string, Project> = {};
-  try {
-    // Listed first, as setting something aside changes the keys.
-    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
-    for (const key of keys) {
-      if (key?.startsWith(PROJECT_PREFIX)) {
-        const project = readProjectEntry(key);
-        if (project) projects[project.id] = project;
-      } else if (key?.startsWith(DOC_PREFIX)) {
-        const doc = readDocEntry(key);
-        if (doc) docs[doc.id] = doc;
-      }
-    }
-  } catch {
-    // Storage unavailable (private mode etc.): start empty.
-  }
-  return {
-    docs,
-    projects,
-    docLog: readDocLog() ?? {},
-    daily: readDaily() ?? {},
-    settings: loadSettings(),
-    storageError: null,
-    storageAtRisk: false,
-    recoveredData: [...setAsideData],
-  };
-}
-
-let state: AppState = load();
-started = true;
-const listeners = new Set<() => void>();
-
-function setState(next: Partial<AppState>) {
-  state = { ...state, ...next };
-  listeners.forEach((l) => l());
-}
-
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** Gives whether it was stored. If not, the writer has been told. */
-function write(key: string, value: unknown): boolean {
-  if (protectedKeys.has(key)) return false;
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
-    if (state.storageError?.includes('browser storage')) setState({ storageError: null });
-    return true;
-  } catch (e) {
-    setState({
-      storageError:
-        e instanceof DOMException && e.name === 'QuotaExceededError'
-          ? 'Browser storage is full. Export your work to a file to keep it safe.'
-          : 'Could not save to browser storage.',
-    });
-    return false;
-  }
-}
-
-const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => {
-    listeners.delete(l);
-  };
-};
-
-/** Reads part of the app's state, and redraws the component only when that part changes. See useStore. */
-export const useAppStore = <S,>(select: (state: AppState) => S): S => useStore({ get: () => state, subscribe }, select);
-
-export const getState = () => state;
-
-export const newId = () =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+export {
+  clampSplit, DEFAULT_GOAL, getState, newId, SPLIT_MAX, SPLIT_MIN, useAppStore,
+  type AppState, type DocLog, type DocStatus, type Project, type SaveState, type Settings, type SplitSide, type Theme, type WritingDoc,
+} from './state';
+export { getSaveState, registerFlusher, saveEverything, useSaveState } from './fileQueue';
 
 function addToToday(delta: number): Record<DayKey, number> {
   if (!delta) return state.daily;
@@ -327,96 +46,6 @@ function addToToday(delta: number): Record<DayKey, number> {
 }
 
 // ---------- document files (desktop) ----------
-
-/**
- * File operations run one at a time, in order, across all documents and projects,
- * so nothing can race a rename: moving or renaming a project changes many files'
- * paths at once. Each save writes the document as it is when the save runs, and
- * at most one save per document waits in the queue.
- */
-let fileQueue: Promise<unknown> = Promise.resolve();
-const saveQueued = new Set<string>();
-
-/** Documents whose latest text hasn't reached their storage. The rest are 'saved'. */
-const saveStates = new Map<string, Exclude<SaveState, 'saved'>>();
-const saveListeners = new Set<() => void>();
-
-function setSaveState(id: string, next: SaveState) {
-  if ((saveStates.get(id) ?? 'saved') === next) return;
-  if (next === 'saved') saveStates.delete(id);
-  else saveStates.set(id, next);
-  saveListeners.forEach((l) => l());
-}
-
-/** Whether a document's latest text, as the store was given it, has reached its file or browser storage. */
-export const getSaveState = (id: string): SaveState => saveStates.get(id) ?? 'saved';
-
-export function useSaveState(id: string): SaveState {
-  return useSyncExternalStore(
-    (l) => {
-      saveListeners.add(l);
-      return () => {
-        saveListeners.delete(l);
-      };
-    },
-    () => getSaveState(id),
-  );
-}
-
-function enqueueFileTask<T>(task: () => Promise<T>): Promise<T> {
-  const run = fileQueue.then(task);
-  fileQueue = run.catch(() => {});
-  return run;
-}
-
-function scheduleFileSave(id: string) {
-  if (!desktop) return;
-  setSaveState(id, 'saving');
-  if (saveQueued.has(id)) return;
-  saveQueued.add(id);
-  // Another save queued while this one ran has the final say, as it has newer text.
-  const finish = (result: SaveState) => { if (!saveQueued.has(id)) setSaveState(id, result); };
-  enqueueFileTask(async () => {
-    saveQueued.delete(id);
-    const doc = state.docs[id];
-    if (doc?.filePath && doc.status === 'ready') {
-      await desktop!.writeDoc(doc.filePath, serializeDoc(doc));
-      if (state.storageError) setState({ storageError: null });
-    }
-    finish('saved');
-  }).catch((e) => {
-    finish('failed');
-    setState({ storageError: `Couldn't save "${state.docs[id]?.title}": ${errorText(e)}` });
-  });
-}
-
-/** Editors with unsaved changes register a function that saves them now. */
-const flushers = new Set<() => void>();
-
-export function registerFlusher(flush: () => void) {
-  flushers.add(flush);
-  return () => {
-    flushers.delete(flush);
-  };
-}
-
-/**
- * Saves anything still pending and waits until every document file is written.
- * Used before the desktop window closes or restarts to install an update.
- * A save that failed earlier gets another try. Whatever still isn't saved at the
- * end is named in what this gives back, so that nothing closes on it unawares.
- */
-export async function saveEverything(): Promise<string[]> {
-  flushers.forEach((flush) => flush());
-  for (const [id, saving] of saveStates) if (saving === 'failed') scheduleFileSave(id);
-  // More can be queued while we wait (e.g. a save after a rename), so repeat until it's quiet.
-  for (let round = 0; round < 5; round++) {
-    const pending = fileQueue;
-    await pending;
-    if (pending === fileQueue) break;
-  }
-  return [...saveStates.keys()].flatMap((id) => (state.docs[id] ? [state.docs[id].title] : []));
-}
 
 /** Stores a document: the list entry in localStorage, and (desktop) the content in its file. */
 function putDoc(doc: WritingDoc, extra: Partial<AppState> = {}, { saveFile = true } = {}) {
@@ -573,7 +202,6 @@ async function initDesktop() {
   }
 }
 
-if (desktop) void initDesktop();
 
 /**
  * Applies the colour theme: data-theme on <html> switches the CSS colours
@@ -587,7 +215,6 @@ function applyTheme(theme: Theme | null) {
   desktop?.setTheme(theme ?? 'system');
 }
 
-applyTheme(state.settings.theme);
 
 /**
  * Another tab of the browser app changed the storage they share. This tab catches up, so
@@ -618,7 +245,23 @@ function onOtherTabChange(e: StorageEvent) {
   }
 }
 
-if (!desktop) window.addEventListener('storage', onOtherTabChange);
+
+let started = false;
+
+/**
+ * Starts the store: reads what's stored, applies the colour theme, and then either reads
+ * the desktop app's files or listens for the browser app's other tabs. main.tsx calls it
+ * once, before the app is drawn. Until then the state is empty and nothing is read.
+ */
+export function initStore() {
+  if (started) return;
+  started = true;
+  setState(load());
+  startReporting();
+  applyTheme(state.settings.theme);
+  if (desktop) void initDesktop();
+  else window.addEventListener('storage', onOtherTabChange);
+}
 
 /** Drops a document from the list (and storage). Its words stay credited to the days they were written. */
 function forgetDoc(id: string) {
@@ -740,7 +383,7 @@ function planFor(version: ProjectVersion): Promise<RestoreItem[]> {
     return Promise.reject(new Error('Some documents are still opening. Try again in a moment.'));
   }
   return enqueueFileTask(async () => {
-    const { checkFitsEditor } = await import('./contentCheck');
+    const { checkFitsEditor } = await import('../contentCheck');
     const ref = projectRef(version.projectId);
     const store = versions();
     /** From the document's own history if it's there, otherwise from the copy kept when it was deleted. */
@@ -1409,7 +1052,7 @@ export const actions = {
   },
 
   dismissRecoveredData() {
-    setAsideData.clear();
+    forgetSetAside();
     setState({ recoveredData: [] });
   },
 

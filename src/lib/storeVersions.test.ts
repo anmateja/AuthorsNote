@@ -1,6 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { paragraph } from '../../test/helpers';
+import { freshStore } from '../../test/freshStore';
 
 /** Each test gets a fresh store module and database, since the store keeps track of what it has asked for. */
 let store: typeof import('./store');
@@ -10,8 +11,7 @@ beforeEach(async () => {
   vi.stubGlobal('indexedDB', new IDBFactory());
   Object.defineProperty(navigator, 'storage', { value: { persist }, configurable: true });
   persist.mockClear();
-  vi.resetModules();
-  store = await import('./store');
+  store = await freshStore();
 });
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -34,8 +34,7 @@ describe('asking the browser to keep the data', () => {
     await expect(store.actions.saveVersion(id, { name: 'One' })).resolves.toBeTruthy();
 
     Object.defineProperty(navigator, 'storage', { value: undefined, configurable: true });
-    vi.resetModules();
-    store = await import('./store');
+    store = await freshStore();
     const other = await doc('Other');
     await expect(store.actions.saveVersion(other, { name: 'One' })).resolves.toBeTruthy();
   });
@@ -59,8 +58,7 @@ describe('when the browser refuses to keep the data', () => {
     persist.mockResolvedValueOnce(true);
     const id = await doc();
     await store.actions.saveRecoveryPoint(id, 'First');
-    vi.resetModules();
-    store = await import('./store');
+    store = await freshStore();
     persist.mockClear();
     persist.mockResolvedValueOnce(false);
     expect(await store.actions.saveRecoveryPoint(id, 'Same text')).toBeNull();

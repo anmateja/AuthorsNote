@@ -1,4 +1,4 @@
-// The real store (src/lib/store.ts) running on the real file code (electron/files.mjs),
+// The real store (src/lib/store/) running on the real file code (electron/files.mjs),
 // connected the way the desktop app connects them, but without launching Electron.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,6 +10,7 @@ import {
   moveDocFile, readHistoryIndex, readProjectDir, readVersionSnapshot, renameDocFile, renameProjectDir, setAsideHistory,
   writeAtomic, writeHistoryIndex, writeProjectFile, writeVersionSnapshot,
 } from '../../electron/files.mjs';
+import { freshStore } from '../freshStore';
 
 let dir;
 let store;
@@ -49,8 +50,7 @@ beforeEach(async () => {
     setTheme: async () => {},
     setSpellLanguage: vi.fn(async () => {}),
   };
-  vi.resetModules();
-  store = await import('../../src/lib/store');
+  store = await freshStore();
 });
 
 afterEach(async () => {
@@ -453,8 +453,7 @@ describe('a file this copy of the app cannot read', () => {
     const { filePath } = store.getState().docs[id];
     const raw = makeFile(onDisk(filePath));
     fs.writeFileSync(filePath, raw);
-    vi.resetModules();
-    store = await import('../../src/lib/store');
+    store = await freshStore();
     await vi.waitFor(() => expect(store.getState().docs[id].status).not.toBe('loading'));
     return { id, filePath, raw };
   }
@@ -479,8 +478,7 @@ describe('a file this copy of the app cannot read', () => {
     const id = await store.actions.createDoc('Chapter', paragraph('old'));
     await store.saveEverything();
     fs.rmSync(store.getState().docs[id].filePath);
-    vi.resetModules();
-    store = await import('../../src/lib/store');
+    store = await freshStore();
     await vi.waitFor(() => expect(store.getState().docs[id].status).toBe('missing'));
     expect(store.getState().docs[id].unreadable).toBeUndefined();
   });
@@ -587,8 +585,7 @@ describe('the spelling dictionary', () => {
   it('tells the desktop app, and remembers the choice', async () => {
     store.actions.setSpellLanguage('en-GB');
     expect(window.desktop.setSpellLanguage).toHaveBeenCalledWith('en-GB');
-    vi.resetModules();
-    store = await import('../../src/lib/store');
+    store = await freshStore();
     expect(store.getState().settings.spellLanguage).toBe('en-GB');
   });
 
@@ -600,8 +597,7 @@ describe('the spelling dictionary', () => {
 
   it('ignores a saved language it has no dictionary for', async () => {
     localStorage.setItem('nanowriter:settings', JSON.stringify({ spellLanguage: 'tlh-KX' }));
-    vi.resetModules();
-    store = await import('../../src/lib/store');
+    store = await freshStore();
     expect(store.getState().settings.spellLanguage).toBeNull();
   });
 });
