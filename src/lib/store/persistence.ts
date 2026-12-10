@@ -1,0 +1,162 @@
+/**
+ * Reading and writing the app's records in localStorage. In the desktop app this holds
+ * the lists, settings and word counts, while each document's text is in its own file
+ * (see fileQueue.ts). Stored data that can't be read is set aside, never overwritten.
+ */
+import { clampMinutes } from '../sprint';
+import { EMPTY_DOC } from '../emptyDoc';
+import { cleanCustomFormat, type CustomFormat } from '../customFormat';
+import type { DayKey } from '../dates';
+import { SPELL_LANGUAGE_NAMES } from '../desktop';
+import {
+  clampSplit, DEFAULT_SETTINGS, setState, state, type AppState, type DocLog, type Project, type Settings, type WritingDoc,
+} from './state';
+
+// These names are stored on writers' machines, so they stay as they are.
+const PREFIX = 'nanowriter:';
+export const DOC_PREFIX = `${PREFIX}doc:`;
+export const PROJECT_PREFIX = `${PREFIX}project:`;
+export const DOC_LOG_KEY = `${PREFIX}doclog`;
+export const DAILY_KEY = `${PREFIX}daily`;
+export const SETTINGS_KEY = `${PREFIX}settings`;
+/** Where stored data that can't be read is moved to, rather than being overwritten. */
+const CORRUPT_PREFIX = `${PREFIX}corrupt:`;
+
+/** Saved settings, with anything missing filled in and custom formats checked. */
+export function loadSettings(): Settings {
+  const saved = { ...DEFAULT_SETTINGS, ...readStored<Partial<Settings>>(SETTINGS_KEY, isPlainObject, 'your settings') };
+  const formats = Array.isArray(saved.customFormats) ? saved.customFormats : [];
+  return {
+    ...saved,
+    customFormats: formats.map(cleanCustomFormat).filter((f): f is CustomFormat => !!f),
+    splitRatio: clampSplit(saved.splitRatio),
+    splitSide: saved.splitSide === 'left' ? 'left' : 'right',
+    typewriterMode: saved.typewriterMode === true,
+    sprintMinutes: clampMinutes(saved.sprintMinutes),
+    spellLanguage: saved.spellLanguage && saved.spellLanguage in SPELL_LANGUAGE_NAMES ? saved.spellLanguage : null,
+  };
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isDayCounts = (value: unknown) => isPlainObject(value) && Object.values(value).every(Number.isFinite);
+const isDocLog = (value: unknown) => isPlainObject(value) && Object.values(value).every((entry) => isPlainObject(entry) && isDayCounts(entry.days));
+const hasId = (value: unknown): value is Record<string, unknown> => isPlainObject(value) && typeof value.id === 'string' && !!value.id;
+/** A desktop list entry has no content, as that's in its file. Anything else without a document in it has lost its text. */
+const isStoredDoc = (value: unknown) =>
+  hasId(value) && (typeof value.filePath === 'string' || (isPlainObject(value.content) && value.content.type === 'doc'));
+
+/** What's been set aside since the writer last closed the notice. */
+const setAsideData = new Set<string>();
+/** Unreadable data there was no room to copy. It stays where it is, so nothing may write over it. */
+const protectedKeys = new Set<string>();
+/** Whether the first load is done, after which something set aside is shown straight away. */
+let reporting = false;
+
+/** Called once the first load has been put into state. */
+export function startReporting() {
+  reporting = true;
+}
+
+/** The writer closed the notice about data that was set aside. */
+export function forgetSetAside() {
+  setAsideData.clear();
+}
+
+/**
+ * Moves stored data that can't be read out of the way, so that the next save doesn't
+ * replace it with an empty record and the writer can be told. It may still be repairable.
+ */
+function setAside(key: string, raw: string, description: string) {
+  setAsideData.add(description);
+  try {
+    localStorage.setItem(`${CORRUPT_PREFIX}${Date.now()}:${key}`, raw);
+    localStorage.removeItem(key);
+    protectedKeys.delete(key);
+  } catch {
+    protectedKeys.add(key);
+  }
+  if (reporting) setState({ recoveredData: [...setAsideData] });
+}
+
+/** Reads a stored value, or gives null if there's none or it isn't what it should be. */
+function readStored<T>(key: string, isValid: (value: unknown) => boolean, description: string): T | null {
+  let raw: string | null;
+  try {
+    raw = localStorage.getItem(key);
+  } catch {
+    return null; // Storage unavailable (private mode etc.), which is no sign of damage.
+  }
+  if (!raw) return null;
+  try {
+    const value: unknown = JSON.parse(raw);
+    if (isValid(value)) return value as T;
+  } catch { /* set aside below */ }
+  setAside(key, raw, description);
+  return null;
+}
+
+export const readDaily = () => readStored<Record<DayKey, number>>(DAILY_KEY, isDayCounts, 'your daily word counts');
+export const readDocLog = () => readStored<Record<string, DocLog>>(DOC_LOG_KEY, isDocLog, 'your word counts per document');
+
+export function readDocEntry(key: string): WritingDoc | null {
+  const doc = readStored<WritingDoc>(key, isStoredDoc, 'a document');
+  if (!doc) return null;
+  // Desktop list entries carry no content; it's read from the file by initDesktop().
+  return doc.filePath ? { ...doc, content: EMPTY_DOC, status: 'loading' } : { ...doc, status: 'ready' };
+}
+
+export function readProjectEntry(key: string): Project | null {
+  const project = readStored<Project>(key, hasId, 'a project');
+  return project && { ...project, status: project.dirPath ? 'loading' : 'ready' };
+}
+
+/** Everything in storage, as the app's state. */
+export function load(): AppState {
+  const docs: Record<string, WritingDoc> = {};
+  const projects: Record<string, Project> = {};
+  try {
+    // Listed first, as setting something aside changes the keys.
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const key of keys) {
+      if (key?.startsWith(PROJECT_PREFIX)) {
+        const project = readProjectEntry(key);
+        if (project) projects[project.id] = project;
+      } else if (key?.startsWith(DOC_PREFIX)) {
+        const doc = readDocEntry(key);
+        if (doc) docs[doc.id] = doc;
+      }
+    }
+  } catch {
+    // Storage unavailable (private mode etc.): start empty.
+  }
+  return {
+    docs,
+    projects,
+    docLog: readDocLog() ?? {},
+    daily: readDaily() ?? {},
+    settings: loadSettings(),
+    storageError: null,
+    storageAtRisk: false,
+    recoveredData: [...setAsideData],
+  };
+}
+
+/** Gives whether it was stored. If not, the writer has been told. */
+export function write(key: string, value: unknown): boolean {
+  if (protectedKeys.has(key)) return false;
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+    if (state.storageError?.includes('browser storage')) setState({ storageError: null });
+    return true;
+  } catch (e) {
+    setState({
+      storageError:
+        e instanceof DOMException && e.name === 'QuotaExceededError'
+          ? 'Browser storage is full. Export your work to a file to keep it safe.'
+          : 'Could not save to browser storage.',
+    });
+    return false;
+  }
+}

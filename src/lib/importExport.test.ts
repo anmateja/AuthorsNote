@@ -5,6 +5,7 @@ import { htmlToJSON, jsonToHTML } from './extensions';
 import { importFile } from './importers';
 import type { ExportFormat } from './exportFormats';
 import type { WritingDoc } from './store';
+import { freshStore } from '../../test/freshStore';
 
 // Under Node, mammoth loads its Node build, which takes `buffer`. The browser build
 // the app ships with takes `arrayBuffer`. This adapts between them for tests.
@@ -260,8 +261,7 @@ describe('importing', () => {
 
 describe('exporting a project', () => {
   async function setupProject() {
-    vi.resetModules();
-    const { actions, getState } = await import('./store');
+    const { actions, getState } = await freshStore();
     const { exportProject } = await import('./projectExport');
     const p = await actions.createProject('My Novel', '');
     await actions.createDoc('Chapter', htmlToJSON('<p>first text</p>'), 2, p);

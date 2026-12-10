@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { freshStore } from '../../test/freshStore';
 
 let store: typeof import('./store');
 const paragraph = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 
 beforeEach(async () => {
-  vi.resetModules();
-  store = await import('./store');
+  store = await freshStore();
 });
 
 /** Counts how many snapshots get opened while `task` runs. */
