@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react';
+import { MessageCard } from './MessageCard';
 
 /**
  * Pages load as they're needed. After a new version goes up, a tab that's still open
@@ -15,13 +16,10 @@ export class PageBoundary extends Component<{ children: ReactNode }, { failed: b
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="page">
-        <div className="card" role="alert">
-          <h1 className="page-title">This page couldn't be shown</h1>
-          <p className="muted">Reloading usually fixes this, for example after AuthorsNote has been updated.</p>
-          <button className="btn primary" onClick={() => window.location.reload()}>Reload</button>
-        </div>
-      </div>
+      <MessageCard title="This page couldn't be shown" role="alert">
+        <p className="muted">Reloading usually fixes this, for example after AuthorsNote has been updated.</p>
+        <button className="btn primary" onClick={() => window.location.reload()}>Reload</button>
+      </MessageCard>
     );
   }
 }
