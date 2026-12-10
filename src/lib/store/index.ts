@@ -1,33 +1,39 @@
 /**
  * The app's store: its state, and the actions that change it and save it. The state's
- * shape and defaults are in state.ts, localStorage in persistence.ts, and the desktop
- * file queue in fileQueue.ts. Nothing happens on import: main.tsx calls initStore().
+ * shape and defaults are in state.ts, localStorage in persistence.ts, the desktop file
+ * queue in fileQueue.ts, documents in documents.ts, and where version history is kept in
+ * history.ts. Nothing happens on import: main.tsx calls initStore().
  */
 import type { JSONContent } from '@tiptap/core';
 import { clampMinutes } from '../sprint';
-import { EMPTY_DOC } from '../emptyDoc';
 import { cleanCustomFormat, type CustomFormat } from '../customFormat';
-import { todayKey, toMonthKey, type DayKey, type MonthKey } from '../dates';
+import { toMonthKey, type DayKey, type MonthKey } from '../dates';
 import { decodeSources, decodeWork, emptyWork, encodeSources, encodeWork, type ComposeSession, type ComposeSource, type ComposeSources, type ComposeWork } from '../compose';
-import { desktop, dirName, parseDoc, parseProject, serializeDoc, serializeProject, type SpellLanguage } from '../desktop';
+import { desktop, dirName, parseProject, serializeDoc, serializeProject, type SpellLanguage } from '../desktop';
 import {
   decodeSnapshot, describeChange, encodeSnapshot, hashContent, holdsContent, VERSION_SCHEMA, type Snapshot, type VersionKind, type VersionMeta,
 } from '../versions';
 import {
   nameBeforeRestoring, planRestore, projectVersionLabel, type PlanDoc, type ProjectVersion, type ProjectVersionEntry, type RestoreItem,
 } from '../projectVersions';
-import {
-  createDesktopStore, createIndexedDbStore, putMakingRoom, thinRecoveryPoints, type HistoryRef, type ProjectRef, type VersionStore,
-} from '../versionStore';
+import { putMakingRoom, thinRecoveryPoints } from '../versionStore';
 import {
   clampSplit, DEFAULT_GOAL, errorText, newId, setState, state,
-  type AppState, type DocLog, type Project, type Settings, type SplitSide, type Theme, type WritingDoc,
+  type DocLog, type Project, type Settings, type SplitSide, type Theme, type WritingDoc,
 } from './state';
 import {
   DAILY_KEY, DOC_LOG_KEY, DOC_PREFIX, forgetSetAside, load, loadSettings, PROJECT_PREFIX, readDaily, readDocEntry, readDocLog,
   readProjectEntry, SETTINGS_KEY, startReporting, write,
 } from './persistence';
-import { enqueueFileTask, scheduleFileSave, setSaveState } from './fileQueue';
+import { enqueueFileTask } from './fileQueue';
+import {
+  addDocFromFile, assignProject, documentActions, forgetDoc, projectForPath, putDoc, readDocFile, readFromFile, samePath, saveDir,
+  updateDoc, warnIfHistoryLeftBehind,
+} from './documents';
+import {
+  canStoreVersions, deleteHistory, historyRef, keepForProjectVersions, projectRef, requireHistory, versions,
+} from './history';
+import { updateSettings } from './settings';
 
 export {
   clampSplit, DEFAULT_GOAL, getState, newId, SPLIT_MAX, SPLIT_MIN, useAppStore,
@@ -35,60 +41,7 @@ export {
 } from './state';
 export { getSaveState, registerFlusher, saveEverything, useSaveState } from './fileQueue';
 
-function addToToday(delta: number): Record<DayKey, number> {
-  if (!delta) return state.daily;
-  const key = todayKey();
-  // From storage, not memory: another tab may have added to it a moment ago.
-  const latest = readDaily() ?? state.daily;
-  const next = { ...latest, [key]: (latest[key] ?? 0) + delta };
-  write(DAILY_KEY, next);
-  return next;
-}
-
-// ---------- document files (desktop) ----------
-
-/** Stores a document: the list entry in localStorage, and (desktop) the content in its file. */
-function putDoc(doc: WritingDoc, extra: Partial<AppState> = {}, { saveFile = true } = {}) {
-  const { status: _status, unreadable: _unreadable, ...stored } = doc;
-  const written = write(DOC_PREFIX + doc.id, doc.filePath ? { ...stored, content: undefined } : stored);
-  setState({ docs: { ...state.docs, [doc.id]: doc }, ...extra });
-  if (!doc.filePath) setSaveState(doc.id, written ? 'saved' : 'failed');
-  else if (saveFile) scheduleFileSave(doc.id);
-}
-
-function updateDoc(id: string, patch: Partial<WritingDoc>, opts?: { saveFile?: boolean }) {
-  const doc = state.docs[id];
-  if (doc) putDoc({ ...doc, ...patch }, {}, opts);
-}
-
-function updateSettings(patch: Partial<Settings>) {
-  const settings = { ...state.settings, ...patch };
-  write(SETTINGS_KEY, settings);
-  setState({ settings });
-}
-
-/** Where a new document goes: its project's folder, else the default folder. */
-async function saveDir(projectId?: string | null): Promise<string> {
-  const projectDir = projectId ? state.projects[projectId]?.dirPath : undefined;
-  if (projectDir) return projectDir;
-  const chosen = state.settings.defaultSaveDir;
-  if (chosen && (await desktop!.exists(chosen))) return chosen;
-  return desktop!.defaultDocsDir();
-}
-
-/** Reads a document file. Opening isn't writing, so no words are credited. */
-async function readDocFile(path: string) {
-  return parseDoc(await desktop!.readDoc(path));
-}
-
-/** What a document becomes once its file has been read. */
-const readFromFile = (file: Awaited<ReturnType<typeof readDocFile>>) => ({ ...file, status: 'ready' as const, unreadable: undefined });
-
-const samePath = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-
-/** Desktop: the project whose folder a file is in, if any. A document's folder decides its project. */
-const projectForPath = (path: string) =>
-  Object.values(state.projects).find((p) => samePath(p.dirPath, dirName(path)))?.id ?? null;
+// ---------- projects ----------
 
 function putProject(project: Project, { saveFile = true } = {}) {
   const { status: _status, ...stored } = project;
@@ -112,47 +65,6 @@ function forgetProject(id: string) {
   delete projects[id];
   write(PROJECT_PREFIX + id, null);
   setState({ projects });
-}
-
-function writeDocLog(docLog: Record<string, DocLog>) {
-  write(DOC_LOG_KEY, docLog);
-  return docLog;
-}
-
-/** Adds words to a document's daily log. */
-function logWords(doc: WritingDoc, credit: number): Record<string, DocLog> {
-  if (!credit) return state.docLog;
-  // From storage, not memory: another tab may have added to it a moment ago.
-  const latest = readDocLog() ?? state.docLog;
-  const entry = latest[doc.id] ?? { projectId: doc.projectId ?? null, days: {} };
-  const day = todayKey();
-  const days = { ...entry.days, [day]: (entry.days[day] ?? 0) + credit };
-  return writeDocLog({ ...latest, [doc.id]: { ...entry, days } });
-}
-
-/** Records which project a document is in, on the document and on its daily log. */
-function assignProject(id: string, projectId: string | null, patch: Partial<WritingDoc> = {}) {
-  updateDoc(id, { ...patch, projectId }, { saveFile: false });
-  const entry = state.docLog[id];
-  if (entry && entry.projectId !== projectId) {
-    setState({ docLog: writeDocLog({ ...state.docLog, [id]: { ...entry, projectId } }) });
-  }
-}
-
-/** Adds a file to the document list, or refreshes the existing entry for it. */
-async function addDocFromFile(path: string): Promise<string> {
-  const known = Object.values(state.docs).find((d) => samePath(d.filePath, path));
-  const file = await readDocFile(path);
-  if (known) {
-    // Re-read it: the file may have been changed or restored since.
-    assignProject(known.id, projectForPath(path), readFromFile(file));
-    return known.id;
-  }
-  const doc: WritingDoc = {
-    id: newId(), ...file, filePath: path, autoNamed: false, status: 'ready', projectId: projectForPath(path),
-  };
-  putDoc(doc, {}, { saveFile: false });
-  return doc.id;
 }
 
 /** Desktop startup: read each project folder and document file, and move browser-only items into files. */
@@ -263,31 +175,7 @@ export function initStore() {
   else window.addEventListener('storage', onOtherTabChange);
 }
 
-/** Drops a document from the list (and storage). Its words stay credited to the days they were written. */
-function forgetDoc(id: string) {
-  const docs = { ...state.docs };
-  delete docs[id];
-  write(DOC_PREFIX + id, null);
-  setState({ docs });
-  setSaveState(id, 'saved');
-  if (state.settings.lastEditedId === id) updateSettings({ lastEditedId: null });
-}
-
 // ---------- version history ----------
-
-let versionStore: VersionStore | null = null;
-
-/** Opened on first use, so a browser without IndexedDB only loses version history, and only when asked for it. */
-function versions(): VersionStore {
-  if (!versionStore) {
-    if (desktop) versionStore = createDesktopStore(desktop);
-    else if (typeof indexedDB !== 'undefined') versionStore = createIndexedDbStore(indexedDB);
-    else throw new Error("This browser can't store version history.");
-  }
-  return versionStore;
-}
-
-const canStoreVersions = () => !!desktop || typeof indexedDB !== 'undefined';
 
 let askedToPersist = false;
 
@@ -312,59 +200,6 @@ async function askToKeepData(): Promise<boolean> {
 
 /** A failed recovery point gets one mention until one succeeds again, as they're saved without being asked for. */
 let warnedAboutRecovery = false;
-
-const historyRef = (doc: WritingDoc): HistoryRef | null =>
-  doc.historyId ? { historyId: doc.historyId, filePath: doc.filePath } : null;
-
-const projectRef = (id: string): ProjectRef => {
-  const project = state.projects[id];
-  if (!project) throw new Error('This project could not be found.');
-  return { projectId: id, dirPath: project.dirPath };
-};
-
-/**
- * Copies out what project versions need of a document that's about to be deleted,
- * as its versions are going. The document is what matters, so a problem here
- * doesn't stop that: it's mentioned instead.
- */
-async function keepForProjectVersions(doc: WritingDoc | undefined, exceptProject?: string) {
-  const ref = doc && historyRef(doc);
-  if (!ref || !canStoreVersions() || doc.status === 'missing') return;
-  const projects = Object.values(state.projects).filter((p) => p.id !== exceptProject && p.status !== 'missing' && (!desktop || p.dirPath));
-  if (!projects.length) return;
-  try {
-    await enqueueFileTask(async () => {
-      const store = versions();
-      for (const project of projects) {
-        const target: ProjectRef = { projectId: project.id, dirPath: state.projects[project.id]?.dirPath };
-        const records = await store.listProjectVersions(target);
-        const needed = new Set(records.flatMap((v) => v.entries).filter((e) => e.historyId === ref.historyId).map((e) => e.versionId));
-        for (const versionId of needed) {
-          if (await store.readKeptCopy(target, versionId)) continue;
-          await store.writeKeptCopy(target, versionId, await store.getSnapshot(ref, versionId));
-        }
-      }
-    });
-  } catch (e) {
-    setState({ storageError: `"${doc.title}" was deleted, but a project version that includes it may not be able to bring it back: ${errorText(e)}` });
-  }
-}
-
-/** The history of a document that's in the list, for an action that can't go ahead without one. */
-function requireHistory(id: string): HistoryRef {
-  const ref = state.docs[id] && historyRef(state.docs[id]);
-  if (!ref) throw new Error('This version could not be found.');
-  return ref;
-}
-
-/** After a move, the history should have gone with the document. If it didn't, say where it is. */
-async function warnIfHistoryLeftBehind(doc: WritingDoc, oldPath: string, newPath: string) {
-  if (!doc.historyId || oldPath.toLowerCase() === newPath.toLowerCase()) return;
-  const left = `${oldPath}.history`;
-  if (await desktop!.exists(left).catch(() => false)) {
-    setState({ storageError: `"${doc.title}" moved, but its version history couldn't. It's still in ${left}` });
-  }
-}
 
 /** A saved version that already says exactly what the document says, so it needn't be saved again. */
 async function sameSavedVersion(doc: WritingDoc): Promise<VersionMeta | null> {
@@ -396,59 +231,10 @@ function planFor(version: ProjectVersion): Promise<RestoreItem[]> {
   });
 }
 
-/**
- * Takes a document's history along when it's deleted for good. The document is
- * what matters, so a problem here doesn't stop that. On the desktop the history
- * has already gone to the Recycle Bin with its file.
- */
-function deleteHistory(doc: WritingDoc | undefined) {
-  const ref = doc && historyRef(doc);
-  if (!ref || desktop) return;
-  try {
-    versions().removeHistory(ref).catch(() => {});
-  } catch { /* no version storage here, so nothing to remove */ }
-}
-
 // ---------- actions ----------
 
 export const actions = {
-  /** Creates a document. On desktop it's saved straight away as a file in its project's or the default folder. */
-  async createDoc(
-    title = 'Untitled document', content: JSONContent = EMPTY_DOC, wordCount = 0, projectId: string | null = null,
-  ): Promise<string> {
-    const now = Date.now();
-    const doc: WritingDoc = {
-      id: newId(), title, content, wordCount, createdAt: now, updatedAt: now, status: 'ready', projectId,
-    };
-    if (desktop) {
-      doc.filePath = await desktop.createDoc(await saveDir(projectId), title, serializeDoc(doc));
-      doc.autoNamed = true;
-    }
-    putDoc(doc, {}, { saveFile: false });
-    updateSettings({ lastEditedId: doc.id });
-    return doc.id;
-  },
-
-  /** Creates a document from an imported file and credits its words to today. */
-  async importDoc(title: string, content: JSONContent, wordCount: number, projectId: string | null = null): Promise<string> {
-    const id = await actions.createDoc(title, content, wordCount, projectId);
-    setState({ daily: addToToday(wordCount), docLog: logWords(state.docs[id], wordCount) });
-    return id;
-  },
-
-  /**
-   * Saves editor content and adds `credit` (words gained or lost since the last
-   * save, as worked out by CreditTracker) to today's tally, never taking it below zero.
-   */
-  saveContent(id: string, content: JSONContent, wordCount: number, credit: number) {
-    const doc = state.docs[id];
-    if (!doc) return;
-    const today = (readDaily() ?? state.daily)[todayKey()] ?? 0;
-    const applied = credit < 0 ? Math.max(credit, -Math.max(0, today)) : credit;
-    const daily = addToToday(applied);
-    putDoc({ ...doc, content, wordCount, updatedAt: Date.now() }, { daily, docLog: logWords(doc, applied) });
-    if (state.settings.lastEditedId !== id) updateSettings({ lastEditedId: id });
-  },
+  ...documentActions,
 
   /**
    * Saves a version of the document as it's stored at this moment, so the editor
@@ -623,10 +409,6 @@ export const actions = {
     });
   },
 
-  setSceneMarker(id: string, sceneMarker: string) {
-    updateDoc(id, { sceneMarker: sceneMarker.trim() || undefined });
-  },
-
   /** A document's versions, newest first. */
   async listVersions(id: string): Promise<VersionMeta[]> {
     return enqueueFileTask(async () => {
@@ -781,107 +563,6 @@ export const actions = {
     return names;
   },
 
-  /** Resets a doc's baseline word count without touching daily totals. */
-  rebaseline(id: string, wordCount: number) {
-    const doc = state.docs[id];
-    if (doc && doc.wordCount !== wordCount) putDoc({ ...doc, wordCount });
-  },
-
-  /** Renames a document. On desktop, an app-named file is renamed to match. */
-  renameDoc(id: string, title: string) {
-    const doc = state.docs[id];
-    if (!doc || doc.title === title) return;
-    updateDoc(id, { title, updatedAt: Date.now() });
-    if (desktop && doc.filePath && doc.autoNamed) {
-      enqueueFileTask(async () => {
-        const current = state.docs[id];
-        if (!current?.filePath) return;
-        const filePath = await desktop!.renameDoc(current.filePath, current.title);
-        if (filePath !== current.filePath) {
-          updateDoc(id, { filePath }, { saveFile: false });
-          await warnIfHistoryLeftBehind(current, current.filePath, filePath);
-        }
-      }).catch((e) => setState({ storageError: `Couldn't rename the file: ${errorText(e)}` }));
-    }
-  },
-
-  /** Removes a document. On desktop its file goes to the Recycle Bin. */
-  async deleteDoc(id: string) {
-    const doc = state.docs[id];
-    await keepForProjectVersions(doc);
-    if (desktop && doc?.filePath) {
-      const filePath = doc.filePath;
-      await enqueueFileTask(() => desktop!.trashDoc(filePath));
-    }
-    deleteHistory(doc);
-    forgetDoc(id);
-  },
-
-  /** Desktop: takes a document off the list but leaves its file where it is. */
-  async removeFromList(id: string) {
-    // Let any save still queued for it finish first, so the file has the latest text.
-    await enqueueFileTask(async () => {});
-    forgetDoc(id);
-  },
-
-  /** Desktop: opens .nwd files, adding them to the list. Returns the opened documents' ids. */
-  async openPaths(paths: string[]): Promise<string[]> {
-    const ids: string[] = [];
-    for (const path of paths) {
-      ids.push(await addDocFromFile(path));
-      updateSettings({ lastDir: dirName(path) });
-    }
-    if (ids.length) updateSettings({ lastEditedId: ids[ids.length - 1] });
-    return ids;
-  },
-
-  /** Desktop: asks for a new location and saves a copy there, which becomes this document's file. */
-  async saveAs(id: string): Promise<string | null> {
-    const doc = state.docs[id];
-    if (!desktop || !doc) return null;
-    const start = state.settings.lastDir ?? (doc.filePath ? dirName(doc.filePath) : null);
-    const filePath = await enqueueFileTask(async () => {
-      const current = state.docs[id];
-      const path = await desktop!.saveDocAs(start, doc.title, serializeDoc(current));
-      if (path && current.filePath && current.historyId) {
-        await desktop!.historyCopy(current.filePath, path).catch((e) => {
-          setState({ storageError: `Saved "${doc.title}", but couldn't copy its version history: ${errorText(e)}` });
-        });
-      }
-      return path;
-    });
-    if (!filePath) return null;
-    assignProject(id, projectForPath(filePath), { filePath, autoNamed: false, status: 'ready' });
-    updateSettings({ lastDir: dirName(filePath) });
-    return filePath;
-  },
-
-  /** Desktop: reads the file of a document that couldn't be read, in case it can be now. */
-  async reopenDoc(id: string) {
-    const path = state.docs[id]?.filePath;
-    if (!path) return;
-    const file = await enqueueFileTask(() => readDocFile(path));
-    assignProject(id, projectForPath(path), readFromFile(file));
-  },
-
-  /** Browser: picks up the latest stored copy of a document, which another tab may have just saved. */
-  refreshDoc(id: string) {
-    if (desktop) return;
-    const doc = readDocEntry(DOC_PREFIX + id);
-    if (doc) setState({ docs: { ...state.docs, [id]: doc } });
-  },
-
-  /** Desktop: points a document whose file has moved at its new location. */
-  async relocate(id: string): Promise<boolean> {
-    if (!desktop) return false;
-    const [path] = await desktop.openDocDialog(state.settings.lastDir);
-    if (!path) return false;
-    const file = await readDocFile(path);
-    assignProject(id, projectForPath(path), { ...readFromFile(file), filePath: path, autoNamed: false });
-    updateSettings({ lastDir: dirName(path) });
-    return true;
-  },
-
   // ---------- projects ----------
 
   /** Creates a project. On desktop it's a new folder inside the default save folder. */
@@ -997,10 +678,6 @@ export const actions = {
     for (const path of found.docs) await addDocFromFile(path);
     updateSettings({ lastDir: dir });
     return file.id;
-  },
-
-  markOpened(id: string) {
-    if (state.settings.lastEditedId !== id) updateSettings({ lastEditedId: id });
   },
 
   setGoal(month: MonthKey, goal: number) {

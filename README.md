@@ -279,7 +279,10 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 ## Code map
 
 - `src/lib/store/`: the app's store, started by `initStore()` in `src/main.tsx`
-  - `index.ts`: all the actions (word-count deltas live here)
+  - `index.ts`: `initStore()`, and the actions not yet in their own module: versions, projects, compose, settings
+  - `documents.ts`: storing documents, their desktop files, words credited to them (word-count deltas live here), and the document actions
+  - `history.ts`: where version history is kept, and what happens to it when a document goes
+  - `settings.ts`: changing settings
   - `state.ts`: the state's shape, defaults and subscriptions
   - `persistence.ts`: localStorage, and setting aside stored data that can't be read
   - `fileQueue.ts`: the desktop file queue, save states and saving before closing
