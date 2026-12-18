@@ -34,6 +34,8 @@ module.exports = {
   files: ['dist/**/*', 'electron/**/*', 'package.json'],
   win: {
     target: ['nsis'],
+    // Multi-size icon: the simplified quill for 16-48 px, the full A/N icon for larger sizes.
+    icon: 'build/icon.ico',
     ...(signing ? { azureSignOptions: signing } : {}),
   },
   nsis: { oneClick: false, allowToChangeInstallationDirectory: true, perMachine: false },
