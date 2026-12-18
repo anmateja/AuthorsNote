@@ -5,6 +5,7 @@
 import { toMonthKey, type DayKey, type MonthKey } from '../dates';
 import { desktop, dirName, parseProject, serializeProject } from '../desktop';
 import { DEFAULT_GOAL, errorText, newId, setState, state, type DocLog, type Project } from './state';
+import { reportProblem, resolveProblem } from './problems';
 import { PROJECT_PREFIX, write } from './persistence';
 import { enqueueFileTask } from './fileQueue';
 import {
@@ -21,7 +22,8 @@ function putProject(project: Project, { saveFile = true } = {}) {
     enqueueFileTask(async () => {
       const current = state.projects[project.id];
       if (current?.dirPath) await desktop!.writeProject(current.dirPath, serializeProject(current));
-    }).catch((e) => setState({ storageError: `Couldn't save project "${project.name}": ${errorText(e)}` }));
+      resolveProblem('project', project.id);
+    }).catch((e) => reportProblem('project', project.id, `Couldn't save project "${project.name}": ${errorText(e)}`));
   }
 }
 
@@ -68,7 +70,7 @@ export const projectActions = {
           updateDoc(doc.id, { filePath: dirPath + doc.filePath.slice(oldDir.length) }, { saveFile: false });
         }
       }
-    }).catch((e) => setState({ storageError: `Couldn't rename the project folder: ${errorText(e)}` }));
+    }).catch((e) => reportProblem('project', `rename:${id}`, `Couldn't rename the project folder: ${errorText(e)}`));
   },
 
   setProjectGoal(id: string, month: MonthKey, goal: number) {

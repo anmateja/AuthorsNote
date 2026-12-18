@@ -7,6 +7,7 @@ import { cleanCustomFormat, type CustomFormat } from '../customFormat';
 import { toMonthKey, type DayKey, type MonthKey } from '../dates';
 import { desktop, type SpellLanguage } from '../desktop';
 import { askToKeepData, DAILY_KEY, forgetSetAside, SETTINGS_KEY, write } from './persistence';
+import { removeProblem } from './problems';
 import { clampSplit, DEFAULT_GOAL, setState, state, type Settings, type SplitSide, type Theme } from './state';
 
 export function updateSettings(patch: Partial<Settings>) {
@@ -81,6 +82,10 @@ export const settingsActions = {
   dismissRecoveredData() {
     forgetSetAside();
     setState({ recoveredData: [] });
+  },
+
+  dismissProblem(id: string) {
+    removeProblem(id);
   },
 
   dismissFileNotices() {

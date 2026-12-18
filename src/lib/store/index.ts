@@ -10,6 +10,7 @@
  */
 import { desktop, parseProject, serializeDoc, serializeProject } from '../desktop';
 import { errorText, setState, state } from './state';
+import { reportProblem } from './problems';
 import {
   DAILY_KEY, DOC_LOG_KEY, DOC_PREFIX, load, loadSettings, PROJECT_PREFIX, readDaily, readDocEntry, readDocLog, readProjectEntry,
   SETTINGS_KEY, startReporting,
@@ -27,6 +28,7 @@ export {
   type AppState, type DocLog, type DocStatus, type Project, type SaveState, type Settings, type SplitSide, type Theme, type WritingDoc,
 } from './state';
 export { getSaveState, registerFlusher, saveEverything, useSaveState } from './fileQueue';
+export { canDismiss as canDismissProblem } from './problems';
 export { owedCredit, resolveSaveDir } from './documents';
 export { projectDaily, projectGoalFor } from './projects';
 export { goalFor } from './settings';
@@ -64,7 +66,7 @@ async function initDesktop() {
         const filePath = await desktop!.createDoc(await saveDir(doc.projectId), doc.title, serializeDoc(doc));
         updateDoc(doc.id, { filePath, autoNamed: true, status: 'ready' }, { saveFile: false });
       } catch (e) {
-        setState({ storageError: `Couldn't move "${doc.title}" into a file: ${errorText(e)}` });
+        reportProblem('file', doc.id, `Couldn't move "${doc.title}" into a file: ${errorText(e)}`);
       }
     }
   }

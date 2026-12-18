@@ -15,6 +15,7 @@ import { freshStore } from '../freshStore';
 let dir;
 let store;
 
+const problemText = () => store.getState().problems.map((p) => p.message).join('\n');
 const onDisk = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const textIn = (file) => JSON.stringify(onDisk(file).content);
 const paragraph = (text) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
@@ -226,7 +227,7 @@ describe('version history', () => {
 
     await store.actions.moveDocToProject(id, null);
     expect(await names(id)).toEqual(['Kept']);
-    expect(store.getState().storageError).toBeNull();
+    expect(store.getState().problems).toEqual([]);
   });
 
   it('stays with the document when the project around it is dissolved', async () => {
@@ -297,7 +298,7 @@ describe('version history', () => {
     await expect(version(id, 'Fails')).rejects.toThrow('Disk full');
     await save(id, 'still saving');
     expect(textIn(pathOf(id))).toContain('still saving');
-    expect(store.getState().storageError).toBeNull();
+    expect(store.getState().problems).toEqual([]);
     expect(await names(id)).toEqual([]);
   });
 
@@ -329,7 +330,7 @@ describe('version history', () => {
     const projectId = await store.actions.createProject('Novel', '');
     await store.actions.moveDocToProject(id, projectId);
     expect(fs.existsSync(pathOf(id))).toBe(true);
-    expect(store.getState().storageError).toContain(left);
+    expect(problemText()).toContain(left);
   });
 });
 
@@ -389,7 +390,7 @@ describe('project versions on real files', () => {
     window.desktop.projectHistoryWriteCopy = async () => { throw new Error('disk full'); };
     await store.actions.deleteDoc(docId);
     expect(store.getState().docs[docId]).toBeUndefined();
-    expect(store.getState().storageError).toMatch(/may not be able to bring it back: disk full/);
+    expect(problemText()).toMatch(/may not be able to bring it back: disk full/);
   });
 });
 
@@ -416,7 +417,7 @@ describe('recovery points on real files', () => {
     };
     await store.actions.saveRecoveryPoint(id, 'New point');
     expect((await store.actions.listVersions(id)).map((v) => v.name)).toEqual(['New point', 'Saved']);
-    expect(store.getState().storageError).toBeNull();
+    expect(store.getState().problems).toEqual([]);
     const removed = fs.readdirSync(historyDir(pathOf(id))).filter((f) => f.endsWith('.gz'));
     expect(removed).toHaveLength(2);
   });
@@ -527,7 +528,7 @@ describe('a save that fails', () => {
     store.actions.saveContent(id, paragraph('words'), 1, 1);
     expect(await store.saveEverything()).toEqual(['Chapter']);
     expect(store.getSaveState(id)).toBe('failed');
-    expect(store.getState().storageError).toContain('disk full');
+    expect(problemText()).toContain('disk full');
   });
 
   it('is tried again before closing, and that can put it right', async () => {

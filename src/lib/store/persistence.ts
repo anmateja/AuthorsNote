@@ -9,8 +9,9 @@ import { cleanCustomFormat, type CustomFormat } from '../customFormat';
 import type { DayKey } from '../dates';
 import { desktop, SPELL_LANGUAGE_NAMES } from '../desktop';
 import {
-  clampSplit, DEFAULT_SETTINGS, setState, state, type AppState, type DocLog, type Project, type Settings, type WritingDoc,
+  clampSplit, DEFAULT_SETTINGS, setState, type AppState, type DocLog, type Project, type Settings, type WritingDoc,
 } from './state';
+import { reportProblem, resolveProblem } from './problems';
 
 // These names are stored on writers' machines, so they stay as they are.
 const PREFIX = 'authorsnote:';
@@ -166,7 +167,7 @@ export function load(): AppState {
     docLog: readDocLog() ?? {},
     daily: readDaily() ?? {},
     settings: loadSettings(),
-    storageError: null,
+    problems: [],
     storageAtRisk: false,
     recoveredData: [...setAsideData],
     fileNotices: [],
@@ -179,15 +180,16 @@ export function write(key: string, value: unknown): boolean {
   try {
     if (value === null) localStorage.removeItem(key);
     else localStorage.setItem(key, JSON.stringify(value));
-    if (state.storageError?.includes('browser storage')) setState({ storageError: null });
+    resolveProblem('browser-storage');
     return true;
   } catch (e) {
-    setState({
-      storageError:
-        e instanceof DOMException && e.name === 'QuotaExceededError'
-          ? 'Browser storage is full. Export your work to a file to keep it safe.'
-          : 'Could not save to browser storage.',
-    });
+    reportProblem(
+      'browser-storage',
+      undefined,
+      e instanceof DOMException && e.name === 'QuotaExceededError'
+        ? 'Browser storage is full. Export your work to a file to keep it safe.'
+        : 'Could not save to browser storage.',
+    );
     return false;
   }
 }
