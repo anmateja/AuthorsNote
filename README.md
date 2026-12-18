@@ -56,6 +56,7 @@ What's different on the desktop:
 - **New documents are saved straight away** as a file in the default folder:
   `Documents\AuthorsNote`, or the folder chosen in **Settings**. (The app used to be called NaNo Writer, and a `Documents\NaNo Writer` folder that already exists keeps being used.) The file is named after the
   title, and renaming the title renames the file (until you use *Save as*).
+- **Spelling dictionaries come with the app:** American, British, Canadian and Australian English, chosen in **Settings**, so spell checking works offline and nothing is downloaded. Where Windows has the language, Electron may use the Windows spell checker instead, and another language only works if Windows has it.
 - **Every open, save and export uses the Windows file dialogs**, which start in the last folder
   you used. Export picks the format from the dialog's *Save as type* list.
 - **The app remembers where every document is.** Home lists each one with its folder, and a
@@ -277,7 +278,17 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 
 ## Code map
 
-- `src/lib/store.ts`: app state, localStorage persistence and all the actions (word-count deltas live here)
+- `src/lib/store/`: the app's store, started by `initStore()` in `src/main.tsx`
+  - `index.ts`: `initStore()`, desktop startup, catching up with the browser app's other tabs, and `actions`, which puts together the actions below
+  - `documents.ts`: storing documents, their desktop files, words credited to them (word-count deltas live here), and the document actions
+  - `versions.ts`: saving, listing and restoring versions and project versions
+  - `projects.ts`: storing projects, their desktop folders, the project actions, goals and daily counts
+  - `compose.ts`: an unfinished composition, kept with the document's version history
+  - `history.ts`: where version history is kept, and what happens to it when a document goes
+  - `settings.ts`: the settings actions, the colour theme, and the notices about stored data
+  - `state.ts`: the state's shape, defaults and subscriptions
+  - `persistence.ts`: localStorage, setting aside stored data that can't be read, and asking the browser to keep it
+  - `fileQueue.ts`: the desktop file queue, save states and saving before closing
 - `src/lib/wordcount.ts`: word counting, using the definition of a word in `electron/words.mjs`
 - `src/lib/versions.ts`: version history's records, snapshots and how an entry describes itself
 - `src/lib/versionStore.ts`: where versions are kept (IndexedDB, or a folder beside the document)
@@ -291,6 +302,7 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 - `src/lib/extensions.ts`: TipTap editor extensions shared by the editor, import and export
 - `src/components/WordsChart.tsx`: bar chart with a table view
 - `src/pages/`: Home, Metrics, Settings, Write
+- `src/components/write/`: parts of the Write page: its header, status bar, the screens shown instead of a document that can't be opened, saving as the writer types (`useAutosave`), recovery points (`useRecoveryPoints`), version history (`useVersionActions`, with `replaceDocument` for restoring and composing), the desktop menus (`useDesktopMenu`), and typewriter scrolling
 - `src/lib/desktop.ts`: the desktop API's types, and the `.nwd` file format
 - `src/lib/metricsData.ts`: the word-count backup file format and the "keep the larger number" merge
 - `src/lib/projectExport.ts`: exporting a whole project as a folder or zip
@@ -298,6 +310,7 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 - `src/lib/docLock.ts`: keeps a document to one browser tab at a time
 - `electron/main.mjs`: the desktop app's main process (window, menu, dialogs, file access)
 - `electron/navigation.mjs`: which pages the desktop window may show
+- `electron/spelling.mjs` and `electron/dictionaries/`: the spelling dictionaries that ship with the desktop app
 - `electron/files.mjs`: document and project file operations (plain Node, unit-tested)
 - `electron/updates.mjs`: automatic updates (electron-updater)
 - `electron-builder.config.cjs`: installer, code signing and update-publishing settings

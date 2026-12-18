@@ -1,0 +1,96 @@
+/**
+ * The desktop app's file queue, and whether each document's latest text has been saved.
+ */
+import { useSyncExternalStore } from 'react';
+import { desktop, serializeDoc } from '../desktop';
+import { errorText, setState, state, type SaveState } from './state';
+
+/**
+ * File operations run one at a time, in order, across all documents and projects,
+ * so nothing can race a rename: moving or renaming a project changes many files'
+ * paths at once. Each save writes the document as it is when the save runs, and
+ * at most one save per document waits in the queue.
+ */
+let fileQueue: Promise<unknown> = Promise.resolve();
+const saveQueued = new Set<string>();
+
+/** Documents whose latest text hasn't reached their storage. The rest are 'saved'. */
+const saveStates = new Map<string, Exclude<SaveState, 'saved'>>();
+const saveListeners = new Set<() => void>();
+
+export function setSaveState(id: string, next: SaveState) {
+  if ((saveStates.get(id) ?? 'saved') === next) return;
+  if (next === 'saved') saveStates.delete(id);
+  else saveStates.set(id, next);
+  saveListeners.forEach((l) => l());
+}
+
+/** Whether a document's latest text, as the store was given it, has reached its file or browser storage. */
+export const getSaveState = (id: string): SaveState => saveStates.get(id) ?? 'saved';
+
+export function useSaveState(id: string): SaveState {
+  return useSyncExternalStore(
+    (l) => {
+      saveListeners.add(l);
+      return () => {
+        saveListeners.delete(l);
+      };
+    },
+    () => getSaveState(id),
+  );
+}
+
+export function enqueueFileTask<T>(task: () => Promise<T>): Promise<T> {
+  const run = fileQueue.then(task);
+  fileQueue = run.catch(() => {});
+  return run;
+}
+
+export function scheduleFileSave(id: string) {
+  if (!desktop) return;
+  setSaveState(id, 'saving');
+  if (saveQueued.has(id)) return;
+  saveQueued.add(id);
+  // Another save queued while this one ran has the final say, as it has newer text.
+  const finish = (result: SaveState) => { if (!saveQueued.has(id)) setSaveState(id, result); };
+  enqueueFileTask(async () => {
+    saveQueued.delete(id);
+    const doc = state.docs[id];
+    if (doc?.filePath && doc.status === 'ready') {
+      await desktop!.writeDoc(doc.filePath, serializeDoc(doc));
+      if (state.storageError) setState({ storageError: null });
+    }
+    finish('saved');
+  }).catch((e) => {
+    finish('failed');
+    setState({ storageError: `Couldn't save "${state.docs[id]?.title}": ${errorText(e)}` });
+  });
+}
+
+/** Editors with unsaved changes register a function that saves them now. */
+const flushers = new Set<() => void>();
+
+export function registerFlusher(flush: () => void) {
+  flushers.add(flush);
+  return () => {
+    flushers.delete(flush);
+  };
+}
+
+/**
+ * Saves anything still pending and waits until every document file is written.
+ * Used before the desktop window closes or restarts to install an update.
+ * A save that failed earlier gets another try. Whatever still isn't saved at the
+ * end is named in what this gives back, so that nothing closes on it unawares.
+ */
+export async function saveEverything(): Promise<string[]> {
+  flushers.forEach((flush) => flush());
+  for (const [id, saving] of saveStates) if (saving === 'failed') scheduleFileSave(id);
+  // More can be queued while we wait (e.g. a save after a rename), so repeat until it's quiet.
+  for (let round = 0; round < 5; round++) {
+    const pending = fileQueue;
+    await pending;
+    if (pending === fileQueue) break;
+  }
+  return [...saveStates.keys()].flatMap((id) => (state.docs[id] ? [state.docs[id].title] : []));
+}

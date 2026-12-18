@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { actions, getState } from './store';
 import { desktop, dirName } from './desktop';
-import { IMPORT_ACCEPT, importFile } from './importers';
+import { IMPORT_ACCEPT } from './exportFormats';
 import { fmtNum } from './dates';
 
 const fail = (what: string) => (e: unknown) => alert(`${what}: ${e instanceof Error ? e.message : e}`);
@@ -34,6 +34,7 @@ export function useDocCommands() {
 
   /** Imports a file as a new document and credits its words to today. */
   const importFromFile = async (file: File, projectId: string | null = null) => {
+    const { importFile } = await import('./importers');
     const { title, content, wordCount } = await importFile(file);
     const id = await actions.importDoc(title, content, wordCount, projectId);
     navigate(`/write/${id}`, { state: { notice: `Imported "${file.name}": ${fmtNum(wordCount)} words added to today.` } });

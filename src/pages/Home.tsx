@@ -1,11 +1,11 @@
+import { lazy, Suspense } from 'react';
 import { Link } from 'react-router-dom';
-import { WordsChart } from '../components/WordsChart';
 import { DocList, timeAgo } from '../components/DocList';
 import { ProjectCards } from '../components/ProjectCards';
 import { ExportMenu } from '../components/ExportMenu';
 import { ImportButton } from '../components/ImportButton';
 import { Icon } from '../components/Icon';
-import { getState, goalFor, useAppState } from '../lib/store';
+import { getState, goalFor, useAppStore } from '../lib/store';
 import { isDesktop } from '../lib/desktop';
 import { useDocCommands } from '../lib/useDocCommands';
 import { buildDays, sumRange } from '../lib/series';
@@ -13,8 +13,14 @@ import {
   addDays, daysInMonth, fmtNum, fmtShort, fmtWeekday, startOfMonth, startOfWeek, toDayKey, todayKey,
 } from '../lib/dates';
 
+// The charting library is large, and the rest of the page needn't wait for it.
+const WordsChart = lazy(() => import('../components/WordsChart').then((chart) => ({ default: chart.WordsChart })));
+
 export function Home() {
-  const { docs, daily, settings, projects } = useAppState();
+  const docs = useAppStore((s) => s.docs);
+  const daily = useAppStore((s) => s.daily);
+  const settings = useAppStore((s) => s.settings);
+  const projects = useAppStore((s) => s.projects);
   const { newDoc, openDocs } = useDocCommands();
   // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
   const now = new Date();
@@ -59,7 +65,10 @@ export function Home() {
       </section>
 
       <section className="card">
-        <WordsChart data={week} dailyTarget={dailyTarget} caption="Words written this week" />
+        {/* The size of the chart, so the page doesn't jump when it arrives. */}
+        <Suspense fallback={<div style={{ height: 300 }} />}>
+          <WordsChart data={week} dailyTarget={dailyTarget} caption="Words written this week" />
+        </Suspense>
       </section>
 
       <section className="actions">

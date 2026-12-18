@@ -2,7 +2,7 @@ import { useState, type DragEvent, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { DOC_DRAG_TYPE } from './DocList';
 import { Icon } from './Icon';
-import { actions, projectDaily, useAppState, type Project } from '../lib/store';
+import { actions, projectDaily, useAppStore, type Project } from '../lib/store';
 import { isDesktop } from '../lib/desktop';
 import { fmtNum, todayKey } from '../lib/dates';
 
@@ -10,7 +10,7 @@ const report = (what: string) => (e: unknown) => alert(`${what}: ${e instanceof 
 
 /** Home's Projects section: a card per project (each a drop target), and creating or opening one. */
 export function ProjectCards() {
-  const { projects } = useAppState();
+  const projects = useAppStore((s) => s.projects);
   const navigate = useNavigate();
   const [creating, setCreating] = useState(false);
   const list = Object.values(projects).sort((a, b) => a.name.localeCompare(b.name));
@@ -40,7 +40,8 @@ export function ProjectCards() {
 }
 
 function ProjectCard({ project }: { project: Project }) {
-  const { docs, docLog } = useAppState();
+  const docs = useAppStore((s) => s.docs);
+  const docLog = useAppStore((s) => s.docLog);
   const [over, setOver] = useState(false);
   const inProject = Object.values(docs).filter((d) => d.projectId === project.id);
   const words = inProject.reduce((sum, d) => sum + d.wordCount, 0);

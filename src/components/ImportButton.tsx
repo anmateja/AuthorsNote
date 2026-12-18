@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { IMPORT_ACCEPT } from '../lib/importers';
+import { IMPORT_ACCEPT } from '../lib/exportFormats';
 import { isDesktop } from '../lib/desktop';
 import { useDocCommands } from '../lib/useDocCommands';
 

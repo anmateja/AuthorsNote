@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/core';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { Write } from './Write';
 import { actions, getState } from '../lib/store';
 import { getSprint, sprintActions, sprintWords } from '../lib/sprint';
 import { todayKey } from '../lib/dates';
+import { RECOVERY_REASONS } from '../lib/versions';
 import { paragraph, renderAt, resetStore } from '../../test/helpers';
 
 beforeEach(resetStore);
@@ -193,6 +194,18 @@ describe('restoring a version', () => {
     expect(recovery[0].name).toBe('Before restoring "Three words"');
     expect(JSON.stringify((await actions.readVersion(id, recovery[0].id)).content)).toContain('four five six');
     expect(panel().getByText('Before restoring "Three words"')).toBeInTheDocument();
+  });
+
+  it("doesn't try to keep the restored text again when the document closes, as it's already a version", async () => {
+    const id = await openDoc('one two three');
+    await openPanel();
+    await saveVersion('Three words');
+    await type(' four five six');
+    await restore('Three words');
+    const keep = vi.spyOn(actions, 'saveRecoveryPoint');
+    cleanup();
+    expect(keep).not.toHaveBeenCalledWith(id, RECOVERY_REASONS.closed, undefined);
+    keep.mockRestore();
   });
 
   it('can be undone and redone in one step, with no change to the counts', async () => {

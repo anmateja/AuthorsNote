@@ -1,19 +1,34 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { NavLink, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { Home } from './pages/Home';
-import { Metrics } from './pages/Metrics';
-import { Project } from './pages/Project';
-import { Settings } from './pages/Settings';
-import { Write } from './pages/Write';
 import { Icon } from './components/Icon';
-import { actions, saveEverything, useAppState } from './lib/store';
+import { PageBoundary } from './components/PageBoundary';
+import { actions, saveEverything, useAppStore } from './lib/store';
 import { StorageWarning } from './components/StorageWarning';
 import { UpdateBanner } from './components/UpdateBanner';
 import { desktop } from './lib/desktop';
 import { useDocCommands } from './lib/useDocCommands';
 
-// Only opened now and then, and it brings the matching code, so it isn't part of starting up.
+// Home is what most visits start on, and the rest load when they're asked for.
+const loadWrite = () => import('./pages/Write');
+const Write = lazy(() => loadWrite().then((page) => ({ default: page.Write })));
+const Metrics = lazy(() => import('./pages/Metrics').then((page) => ({ default: page.Metrics })));
+const Project = lazy(() => import('./pages/Project').then((page) => ({ default: page.Project })));
+const Settings = lazy(() => import('./pages/Settings').then((page) => ({ default: page.Settings })));
 const Compose = lazy(() => import('./pages/Compose').then((page) => ({ default: page.Compose })));
+
+/** Fetches the editor once things are quiet, so opening a document doesn't have to wait for it. */
+function useLoadEditorSoon() {
+  useEffect(() => {
+    const load = () => { loadWrite().catch(() => { /* It's asked for again when it's needed. */ }); };
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(load);
+      return () => cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(load, 1000);
+    return () => window.clearTimeout(id);
+  }, []);
+}
 
 /** Desktop: File/View menu commands that aren't about the open document, plus "Open with". */
 function useDesktopIntegration() {
@@ -50,10 +65,17 @@ function useDesktopIntegration() {
 }
 
 function Layout() {
-  const { settings, docs, storageError, storageAtRisk, recoveredData } = useAppState();
+  const storageError = useAppStore((s) => s.storageError);
+  const storageAtRisk = useAppStore((s) => s.storageAtRisk);
+  const recoveredData = useAppStore((s) => s.recoveredData);
+  const storageWarningHidden = useAppStore((s) => s.settings.storageWarningHidden);
+  const lastId = useAppStore((s) => {
+    const id = s.settings.lastEditedId;
+    return id && s.docs[id] ? id : null;
+  });
   const { newDoc } = useDocCommands();
-  const lastId = settings.lastEditedId && docs[settings.lastEditedId] ? settings.lastEditedId : null;
   useDesktopIntegration();
+  useLoadEditorSoon();
 
   return (
     <div className="app">
@@ -80,9 +102,13 @@ function Layout() {
         </div>
       )}
       {desktop && <UpdateBanner />}
-      {storageAtRisk && !settings.storageWarningHidden && <StorageWarning />}
+      {storageAtRisk && !storageWarningHidden && <StorageWarning />}
       <main>
-        <Outlet />
+        <PageBoundary>
+          <Suspense fallback={<div className="page"><p className="muted">Loading…</p></div>}>
+            <Outlet />
+          </Suspense>
+        </PageBoundary>
       </main>
     </div>
   );
@@ -97,7 +123,7 @@ export default function App() {
         <Route path="projects/:id" element={<Project />} />
         <Route path="settings" element={<Settings />} />
         <Route path="write/:id" element={<Write />} />
-        <Route path="compose/:id" element={<Suspense fallback={<div className="page"><p className="muted">Loading…</p></div>}><Compose /></Suspense>} />
+        <Route path="compose/:id" element={<Compose />} />
         <Route path="*" element={<Home />} />
       </Route>
     </Routes>

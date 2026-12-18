@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { actions, useAppState } from '../lib/store';
+import { actions, useAppStore } from '../lib/store';
 import { Icon } from './Icon';
 
 /** Settings, in the browser only: whether the browser will keep the writer's work, and which browsers are supported. */
 export function BrowserSetting() {
-  const { settings } = useAppState();
+  const settings = useAppStore((s) => s.settings);
   // null until known, or when this browser can't say.
   const [kept, setKept] = useState<boolean | null>(null);
   const [refused, setRefused] = useState(false);

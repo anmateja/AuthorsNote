@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { WordsChart } from '../components/WordsChart';
-import { actions, goalFor, projectDaily, projectGoalFor, useAppState } from '../lib/store';
+import { actions, goalFor, projectDaily, projectGoalFor, useAppStore } from '../lib/store';
 import { buildDays, sumRange } from '../lib/series';
 import {
   addDays, daysInMonth, fmtLong, fmtMonth, fmtNum, fmtShort, fmtWeekday, fromDayKey, startOfMonth,
@@ -9,7 +9,10 @@ import {
 } from '../lib/dates';
 
 export function Metrics() {
-  const { daily: allDaily, settings, projects, docLog } = useAppState();
+  const allDaily = useAppStore((s) => s.daily);
+  const settings = useAppStore((s) => s.settings);
+  const projects = useAppStore((s) => s.projects);
+  const docLog = useAppStore((s) => s.docLog);
   // The filter lives in the URL (?project=id) so a project page can link straight to it.
   const [params, setParams] = useSearchParams();
   const project = projects[params.get('project') ?? ''];

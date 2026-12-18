@@ -46,7 +46,7 @@ export const baseExtensions = [
   ChatMessage,
 ];
 
-export const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
+export { EMPTY_DOC } from './emptyDoc';
 
 export const htmlToJSON = (html: string): JSONContent => generateJSON(html, baseExtensions);
 export const jsonToHTML = (json: JSONContent): string => generateHTML(json, baseExtensions);

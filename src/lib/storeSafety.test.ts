@@ -1,13 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { todayKey } from './dates';
 import { failStorageWrites, writeFromOtherTab } from '../../test/faults';
+import { freshStore } from '../../test/freshStore';
 
 let store: typeof import('./store');
 const paragraph = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 
 async function startApp() {
-  vi.resetModules();
-  store = await import('./store');
+  store = await freshStore();
 }
 
 const setAside = () => Object.keys(localStorage).filter((key) => key.startsWith('nanowriter:corrupt:'));

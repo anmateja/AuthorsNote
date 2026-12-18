@@ -1,8 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import type { JSONContent } from '@tiptap/core';
-import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Placeholder } from '@tiptap/extensions';
 import { Toolbar } from '../components/Toolbar';
 import { FindBar } from '../components/FindBar';
@@ -10,30 +9,29 @@ import { ChatDialog } from '../components/ChatDialog';
 import { ChatTip } from '../components/ChatTip';
 import { CHAT_EDIT_EVENT, chatRequest, deleteChat, editRequest, saveChat, type ChatRequest } from '../lib/chat';
 import { EditorContextMenu } from '../components/EditorContextMenu';
-import { ExportMenu, exportToDisk } from '../components/ExportMenu';
-import { ImportButton } from '../components/ImportButton';
-import { SplitMenu } from '../components/SplitMenu';
+import { exportToDisk } from '../components/ExportMenu';
 import { SplitDivider } from '../components/SplitDivider';
 import { FocusBanner, FocusControls } from '../components/FocusOverlay';
-import { SprintControl } from '../components/SprintControl';
 import { SaveVersionDialog } from '../components/SaveVersionDialog';
 import { VersionPanel } from '../components/VersionPanel';
 import { VersionPreview } from '../components/VersionPreview';
-import { sprintActions } from '../lib/sprint';
-import { Icon } from '../components/Icon';
 import { baseExtensions } from '../lib/extensions';
-import { countWords, countWordsInNode } from '../lib/wordcount';
-import { takeFromCompose } from '../lib/compose';
-import { CreditTracker, isDeletionToKeep, KeepCreditDelete, restoreContent } from '../lib/credit';
+import { isDeletionToKeep, KeepCreditDelete } from '../lib/credit';
 import { FindReplace, getFind, setFind } from '../lib/findReplace';
-import { actions, contentProblem, getSaveState, getState, goalFor, registerFlusher, useAppState, useSaveState, type WritingDoc } from '../lib/store';
+import { contentProblem } from '../lib/contentCheck';
+import { actions, getState, useAppStore, type WritingDoc } from '../lib/store';
 import { useDocLock } from '../lib/docLock';
-import { daysInMonth, fmtNum, todayKey } from '../lib/dates';
-import { desktop, fileName, isDesktop } from '../lib/desktop';
-import { ESC_OVERLAYS, FOCUS_SHORTCUT, typewriterDelta } from '../lib/focusMode';
-import { IDLE_MS, RECOVERY_REASONS, versionLabel, type Snapshot, type VersionMeta } from '../lib/versions';
-
-const SAVE_DELAY_MS = 400;
+import { isDesktop } from '../lib/desktop';
+import { ESC_OVERLAYS } from '../lib/focusMode';
+import { RECOVERY_REASONS } from '../lib/versions';
+import { CantOpen, DocNotFound, MissingFile, OpenElsewhere } from '../components/write/DocScreens';
+import { StatusBar } from '../components/write/StatusBar';
+import { WriteHeader } from '../components/write/WriteHeader';
+import { useTypewriterScroll } from '../components/write/useTypewriterScroll';
+import { useAutosave } from '../components/write/useAutosave';
+import { useRecoveryPoints } from '../components/write/useRecoveryPoints';
+import { useVersionActions } from '../components/write/useVersionActions';
+import { useDesktopMenu } from '../components/write/useDesktopMenu';
 
 /**
  * The editor page. `/write/:id` shows one document. `/write/:id?with=:other`
@@ -43,23 +41,12 @@ const SAVE_DELAY_MS = 400;
 export function Write() {
   const { id = '' } = useParams();
   const [params] = useSearchParams();
-  const { docs } = useAppState();
-  const doc = docs[id];
-
-  if (!doc) {
-    return (
-      <div className="page">
-        <div className="card">
-          <h1 className="page-title">Document not found</h1>
-          <p className="muted">It may have been deleted, or it was saved in a different browser.</p>
-          <Link className="btn" to="/">Back to home</Link>
-        </div>
-      </div>
-    );
-  }
-  // The second document, if it's a different one that can be opened.
   const withId = params.get('with');
-  const other = withId && withId !== id ? docs[withId] : undefined;
+  const doc = useAppStore((s) => s.docs[id]);
+  const other = useAppStore((s) => (withId && withId !== id ? s.docs[withId] : undefined));
+
+  if (!doc) return <DocNotFound />;
+  // The second document, if it's a different one that can be opened.
   // A document still being read can join on the left of one being written in, which mustn't close that one's editor.
   if (doc.status === 'loading' && other?.status !== 'ready') {
     return <div className="page"><p className="muted">Opening {doc.title}…</p></div>;
@@ -88,7 +75,7 @@ function Workspace({ docs }: { docs: WritingDoc[] }) {
 
   // Focus mode shows only the active side's page. The other editor stays alive, just hidden.
   const [focus, setFocus] = useState(false);
-  const typewriter = useAppState().settings.typewriterMode;
+  const typewriter = useAppStore((s) => s.settings.typewriterMode);
 
   return (
     <div className={`write-page${split ? ' split' : ''}${focus ? ' focus' : ''}${focus && typewriter ? ' typewriter' : ''}`}>
@@ -139,20 +126,7 @@ function DocPane(props: Parameters<typeof DocEditor>[0]) {
   const { doc } = props;
   const lock = useDocLock(doc.id);
   if (lock === 'checking') return <p className="muted pane-loading">Opening {doc.title}…</p>;
-  if (lock === 'elsewhere') {
-    return (
-      <div className="page">
-        <div className="card">
-          <h1 className="page-title">"{doc.title}" is open in another tab</h1>
-          <p className="muted">
-            It will open here as soon as you close it there. Keeping it to one tab at a time stops the two
-            overwriting each other's work.
-          </p>
-          <Link className="btn" to="/">Back to home</Link>
-        </div>
-      </div>
-    );
-  }
+  if (lock === 'elsewhere') return <OpenElsewhere doc={doc} />;
   return <CheckedEditor {...props} />;
 }
 
@@ -161,70 +135,7 @@ function CheckedEditor(props: Parameters<typeof DocEditor>[0]) {
   const { doc } = props;
   // Only as it opens: from then on, the text comes from the editor itself.
   const [problem] = useState(() => contentProblem(doc.content));
-  if (!problem) return <DocEditor {...props} />;
-  return (
-    <div className="page">
-      <div className="card">
-        <h1 className="page-title">Can't open "{doc.title}"</h1>
-        <p className="muted">
-          It holds something this copy of AuthorsNote doesn't understand, perhaps because it was saved by a newer
-          copy. It hasn't been changed. If there's an update, try again after installing it.
-        </p>
-        <Link className="btn" to="/">Back to home</Link>
-      </div>
-    </div>
-  );
-}
-
-/** Desktop: the document's file was moved, renamed or deleted outside the app, or can't be read. */
-function MissingFile({ doc }: { doc: WritingDoc }) {
-  const navigate = useNavigate();
-  const report = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
-  if (doc.unreadable) {
-    return (
-      <div className="page">
-        <div className="card">
-          <h1 className="page-title">Can't open "{doc.title}"</h1>
-          <p className="muted">The file is there, but it couldn't be read. It hasn't been changed.</p>
-          <p className="muted">{doc.unreadable}</p>
-          <div className="path-box"><Icon name="file" /> <span>{doc.filePath}</span></div>
-          <div className="setting-actions">
-            <button className="btn primary" onClick={() => actions.reopenDoc(doc.id).catch(report)}>Try again</button>
-            <button
-              className="btn"
-              onClick={() => {
-                if (confirm(`Remove "${doc.title}" from your document list? The file stays where it is.`)) actions.removeFromList(doc.id).then(() => navigate('/'), report);
-              }}
-            >
-              Remove from list
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="page">
-      <div className="card">
-        <h1 className="page-title">Can't find "{doc.title}"</h1>
-        <p className="muted">
-          The file was moved, renamed or deleted outside AuthorsNote. It was last saved at:
-        </p>
-        <div className="path-box"><Icon name="file" /> <span>{doc.filePath}</span></div>
-        <div className="setting-actions">
-          <button className="btn primary" onClick={() => actions.relocate(doc.id).catch(report)}>Find the file…</button>
-          <button
-            className="btn"
-            onClick={() => {
-              if (confirm(`Remove "${doc.title}" from your document list?`)) actions.removeFromList(doc.id).then(() => navigate('/'), report);
-            }}
-          >
-            Remove from list
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+  return problem ? <CantOpen doc={doc} /> : <DocEditor {...props} />;
 }
 
 /**
@@ -247,47 +158,9 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   const navigate = useNavigate();
   const location = useLocation();
   const [notice, setNotice] = useState<string | null>((location.state as { notice?: string } | null)?.notice ?? null);
-  const [saved, setSaved] = useState(true);
-  const saveState = useSaveState(doc.id);
   const [findOpened, setFindOpened] = useState(0); // 0 is closed; goes up each time it's asked for
-  const timer = useRef<number | undefined>(undefined);
-  const editorRef = useRef<Editor | null>(null);
-  const tracker = useRef<CreditTracker | null>(null);
-  // Credit earned (or lost) since the last save; added to today's total on save.
-  const pendingCredit = useRef(0);
-  const [live, setLive] = useState({ words: doc.wordCount, pending: 0 });
-  const [versionsChanged, setVersionsChanged] = useState(0);
-  // The text has changed since the last recovery point, and the timer for the next.
-  const changedSincePoint = useRef(false);
-  const idleTimer = useRef<number | undefined>(undefined);
-
-  const flush = useCallback(() => {
-    window.clearTimeout(timer.current);
-    timer.current = undefined;
-    const editor = editorRef.current;
-    if (!editor) return;
-    const json = editor.state.doc.toJSON();
-    actions.saveContent(doc.id, json, countWordsInNode(editor.state.doc), pendingCredit.current);
-    pendingCredit.current = 0;
-    setLive((l) => ({ ...l, pending: 0 }));
-    setSaved(true);
-  }, [doc.id]);
-
-  /** Saves a recovery point, in the background, and shows it if the list is open. */
-  const keepRecoveryPoint = useCallback((name: string, kept?: { content: JSONContent; wordCount: number }) => {
-    void actions.saveRecoveryPoint(doc.id, name, kept).then((version) => {
-      if (version) setVersionsChanged((n) => n + 1);
-    });
-  }, [doc.id]);
-
-  /** The writer has stopped for now. If they've changed anything, it's kept. */
-  const endOfWriting = useCallback((name: string) => {
-    window.clearTimeout(idleTimer.current);
-    if (timer.current !== undefined) flush();
-    if (!changedSincePoint.current) return;
-    changedSincePoint.current = false;
-    keepRecoveryPoint(name);
-  }, [flush, keepRecoveryPoint]);
+  const { saved, live, editorRef, flush, saveNow, start, track, edited } = useAutosave(doc.id, doc.wordCount);
+  const { versionsChanged, versionsSaved, keepRecoveryPoint, noteChange, forgetChanges } = useRecoveryPoints(doc.id, saveNow);
 
   const editor = useEditor({
     extensions: [
@@ -301,26 +174,14 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     autofocus: active ? 'end' : false,
     editorProps: { attributes: { class: 'prose', spellcheck: 'true' } },
     onTransaction: ({ editor: e, transaction }) => {
-      const t = tracker.current;
-      if (!t || !transaction.docChanged) return;
-      const today = (getState().daily[todayKey()] ?? 0) + pendingCredit.current;
-      const wordsBefore = t.words;
-      const credit = t.apply(transaction, e.state, today);
-      if (isDeletionToKeep(transaction, wordsBefore, t.words)) {
-        keepRecoveryPoint(RECOVERY_REASONS.deletion, { content: transaction.before.toJSON(), wordCount: wordsBefore });
+      const words = track(transaction, e.state);
+      if (words && isDeletionToKeep(transaction, words.wordsBefore, words.wordsAfter)) {
+        keepRecoveryPoint(RECOVERY_REASONS.deletion, { content: transaction.before.toJSON(), wordCount: words.wordsBefore });
       }
-      pendingCredit.current += credit;
-      sprintActions.record(credit);
-      setLive({ words: t.words, pending: pendingCredit.current });
     },
     onUpdate: ({ editor: e }) => {
-      editorRef.current = e;
-      setSaved(false);
-      window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(flush, SAVE_DELAY_MS);
-      changedSincePoint.current = true;
-      window.clearTimeout(idleTimer.current);
-      idleTimer.current = window.setTimeout(() => endOfWriting(RECOVERY_REASONS.idle), IDLE_MS);
+      edited(e);
+      noteChange();
     },
   });
 
@@ -328,34 +189,14 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   // twice and discards one editor, whose onCreate would update a page that never mounted.
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
-    editorRef.current = editor;
-    tracker.current = new CreditTracker(editor.state);
-    // Content may be normalised on load; re-baseline so that isn't counted as writing.
-    actions.rebaseline(doc.id, tracker.current.words);
-    setLive({ words: tracker.current.words, pending: 0 });
+    const words = start(editor);
     // Catches what a crash, or a browser tab closing, left no time to keep. In the editor's
     // form, not the stored one, so it matches this text if the writer later returns to it.
-    keepRecoveryPoint(RECOVERY_REASONS.opened, { content: editor.getJSON(), wordCount: tracker.current.words });
-  }, [editor, doc.id, keepRecoveryPoint]);
-
-  // Lets the desktop app save this editor before the window closes.
-  useEffect(() => registerFlusher(() => endOfWriting(RECOVERY_REASONS.closed)), [endOfWriting]);
+    keepRecoveryPoint(RECOVERY_REASONS.opened, { content: editor.getJSON(), wordCount: words });
+  }, [editor, start, keepRecoveryPoint]);
 
   // The Write link in the top bar comes back to the side last worked in.
   useEffect(() => { if (active) actions.markOpened(doc.id); }, [active, doc.id]);
-
-  useEffect(() => {
-    const onUnload = (e: BeforeUnloadEvent) => {
-      if (timer.current !== undefined) flush();
-      // Has the browser ask before leaving. The desktop app asks in its own way, and this would stop it closing.
-      if (!desktop && getSaveState(doc.id) === 'failed') e.preventDefault();
-    };
-    window.addEventListener('beforeunload', onUnload);
-    return () => {
-      window.removeEventListener('beforeunload', onUnload);
-      endOfWriting(RECOVERY_REASONS.closed);
-    };
-  }, [doc.id, flush, endOfWriting]);
 
   const openFind = useCallback(() => setFindOpened((n) => n + 1), []);
 
@@ -445,154 +286,13 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     if (active && nowhere && editor && !editor.isDestroyed) editor.commands.focus(null, { scrollIntoView: false });
   }, [split, active, editor]);
 
-  // Typewriter mode: the line being written stays at one height, and the page moves instead.
-  // Typing and moving with the keys do this; clicking doesn't, so the page stays where it was put.
-  useEffect(() => {
-    if (!editor || editor.isDestroyed || !active || !focus || !typewriter) return;
-    const scroller = editor.view.dom.closest<HTMLElement>('.paper-scroll');
-    if (!scroller) return;
-    let byKeyboard = false;
-    const centre = () => {
-      try {
-        const { top, bottom } = editor.view.coordsAtPos(editor.state.selection.head);
-        const box = scroller.getBoundingClientRect();
-        const delta = typewriterDelta((top + bottom) / 2, box.top, box.height);
-        if (delta) scroller.scrollTop += delta;
-      } catch { /* the page isn't laid out yet */ }
-    };
-    const onKeyDown = () => { byKeyboard = true; };
-    const onPointerDown = () => { byKeyboard = false; };
-    const onSelection = () => { if (byKeyboard) centre(); };
-    const dom = editor.view.dom;
-    dom.addEventListener('keydown', onKeyDown);
-    dom.addEventListener('pointerdown', onPointerDown);
-    editor.on('selectionUpdate', onSelection);
-    editor.on('update', centre);
-    centre();
-    return () => {
-      dom.removeEventListener('keydown', onKeyDown);
-      dom.removeEventListener('pointerdown', onPointerDown);
-      editor.off('selectionUpdate', onSelection);
-      editor.off('update', centre);
-    };
-  }, [editor, active, focus, typewriter]);
 
-  // ---------- version history ----------
-  const [versionsOpen, setVersionsOpen] = useState(false);
-  const [preview, setPreview] = useState<{ version: VersionMeta; snapshot: Snapshot; comparing: boolean } | null>(null);
-  // The save dialog, when it's open, with the versions to check its name against.
-  const [namingVersion, setNamingVersion] = useState<VersionMeta[] | null>(null);
-  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  const saveNow = () => { if (timer.current !== undefined) flush(); };
+  useTypewriterScroll(editor, active && focus && typewriter);
 
-  const openSaveVersion = async () => {
-    // The name check is only a courtesy, so failing to list versions doesn't stop the dialog.
-    setNamingVersion(await actions.listVersions(doc.id).catch(() => []));
-  };
-
-  const closeSaveVersion = useCallback(() => {
-    setNamingVersion(null);
-    editor?.commands.focus();
-  }, [editor]);
-
-  const saveVersion = async (details: { name: string; note: string }) => {
-    closeSaveVersion();
-    saveNow();
-    try {
-      await actions.saveVersion(doc.id, details);
-      setVersionsChanged((n) => n + 1);
-      setNotice(details.name ? `Saved the version "${details.name}".` : 'Saved a version.');
-    } catch (e) {
-      setNotice(`Couldn't save the version, but your document is still being saved as normal. ${message(e)}`);
-    }
-  };
-
-  const previewVersion = async (version: VersionMeta, comparing = false) => {
-    try {
-      const snapshot = await actions.readVersion(doc.id, version.id);
-      if (editor) editor.schema.nodeFromJSON(snapshot.content).check();
-      setPreview({ version, snapshot, comparing });
-    } catch (e) {
-      setNotice(`Couldn't open that version: ${message(e)}`);
-    }
-  };
-
-  /**
-   * Keeps the current text as a recovery point, then replaces it with the version
-   * in one undoable step. Typing is paused meanwhile, so nothing written during
-   * the wait can fall between the recovery point and the restore.
-   */
-  const restoreVersion = async (version: VersionMeta) => {
-    const e = editorRef.current;
-    if (!e) return;
-    const label = versionLabel(version);
-    e.setEditable(false, false);
-    try {
-      saveNow();
-      const snapshot = await actions.readVersion(doc.id, version.id);
-      // Checked again by restoreContent, but this way a bad version is found before anything is saved.
-      e.schema.nodeFromJSON(snapshot.content).check();
-      await actions.saveVersion(doc.id, { kind: 'recovery', name: `Before restoring "${label}"` });
-      if (e.isDestroyed) return;
-      restoreContent(e, snapshot.content);
-      // The restored text is already in the history, so leaving now needn't keep it again.
-      changedSincePoint.current = false;
-      window.clearTimeout(idleTimer.current);
-      setPreview(null);
-      setVersionsChanged((n) => n + 1);
-      setNotice(`Restored "${label}". Press Ctrl+Z to undo. Today's word count hasn't changed.`);
-    } catch (err) {
-      setNotice(`Couldn't restore that version, so your document hasn't changed. ${message(err)}`);
-    } finally {
-      if (!e.isDestroyed) {
-        e.setEditable(true, false);
-        e.commands.focus();
-      }
-    }
-  };
-
-  /**
-   * Applies a finished composition the way a restore is applied: one undoable step that
-   * earns no credit. A saved version on each side of it means the writer can always find
-   * both. If it fails before the step, the document is unchanged and the composition stays.
-   */
-  const applyComposed = async (e: Editor, content: JSONContent) => {
-    e.setEditable(false, false);
-    try {
-      saveNow();
-      e.schema.nodeFromJSON(content).check();
-      await actions.saveVersion(doc.id, { name: 'Before composing' });
-      if (e.isDestroyed) return;
-      restoreContent(e, content);
-      changedSincePoint.current = false;
-      window.clearTimeout(idleTimer.current);
-      saveNow();
-      setVersionsChanged((n) => n + 1);
-      await actions.endCompose(doc.id).catch(() => {});
-      try {
-        await actions.saveVersion(doc.id, { name: 'After composing' });
-        setVersionsChanged((n) => n + 1);
-        setNotice("Your new draft is ready. Press Ctrl+Z to undo. Today's word count hasn't changed. Read it through, and use Find and replace for any names that changed.");
-      } catch (err) {
-        setNotice(`Your new draft is ready, but the version "After composing" couldn't be saved. ${message(err)}`);
-      }
-    } catch (err) {
-      setNotice(`Couldn't apply your new draft, so your document hasn't changed. Your choices are still saved. ${message(err)}`);
-    } finally {
-      if (!e.isDestroyed) {
-        e.setEditable(true, false);
-        e.commands.focus();
-      }
-    }
-  };
-
-  useEffect(() => {
-    if (!editor) return;
-    const composed = takeFromCompose(doc.id);
-    if (composed) void applyComposed(editor, composed);
-    // Once, when the editor is ready: this takes the draft, so there's nothing to do on later renders.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor]);
+  const {
+    versionsOpen, setVersionsOpen, preview, setPreview, namingVersion,
+    openSaveVersion, closeSaveVersion, saveVersion, previewVersion, restoreVersion,
+  } = useVersionActions({ docId: doc.id, editor, editorRef, saveNow, forgetChanges, versionsSaved, setNotice });
 
   const saveAs = async () => {
     flush();
@@ -605,18 +305,15 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
   };
 
   // Desktop File menu: Save, Save As and Export act on this document, while it's the active side.
-  useEffect(() => {
-    if (!desktop || !active) return;
-    return desktop.onMenu((command) => {
-      if (command === 'save') flush();
-      else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
-      else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
-      else if (command === 'focus') onFocusMode(!focus);
-      else if (command === 'saveAs') saveAs();
-      else if (command === 'saveVersion') void openSaveVersion();
-      else if (command === 'versions') setVersionsOpen((open) => !open);
-      else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
-    });
+  useDesktopMenu(active, (command) => {
+    if (command === 'save') flush();
+    else if (command === 'deleteSelection') editor?.chain().focus().deleteSelection().run();
+    else if (command === 'deleteSelectionKeepCredit') editor?.chain().focus().deleteSelectionKeepCredit().run();
+    else if (command === 'focus') onFocusMode(!focus);
+    else if (command === 'saveAs') saveAs();
+    else if (command === 'saveVersion') void openSaveVersion();
+    else if (command === 'versions') setVersionsOpen((open) => !open);
+    else if (command === 'export') exportToDisk(() => { flush(); return getState().docs[doc.id]; });
   });
 
   useEffect(() => {
@@ -625,76 +322,20 @@ function DocEditor({ doc, active, partnerId, slots, focus, typewriter, onFocusMo
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  // Words in the current selection, or null when nothing is selected.
-  const selectedWords = useEditorState({
-    editor,
-    selector: ({ editor: e }) => {
-      if (!e || e.state.selection.empty) return null;
-      const { from, to } = e.state.selection;
-      return countWords(e.state.doc.textBetween(from, to, '\n', '\n'));
-    },
-  });
-
-  const { daily, settings, projects } = useAppState();
-  const project = doc.projectId ? projects[doc.projectId] : undefined;
-  // Show today's total including credit not yet saved.
-  const todayWords = Math.max(0, (daily[todayKey()] ?? 0) + live.pending);
-  // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
-  const target = Math.ceil(goalFor(settings) / daysInMonth(new Date()));
+  const chatTipHidden = useAppStore((s) => s.settings.chatTipHidden);
 
   const header = (
-    <div className="write-header">
-      {project && <Link className="crumb" to={`/projects/${project.id}`}>{project.name} ›</Link>}
-      <input
-        className="title-input"
-        defaultValue={doc.title}
-        aria-label="Document title"
-        onBlur={(e) => actions.renameDoc(doc.id, e.target.value.trim() || 'Untitled document')}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.currentTarget.blur(); editor?.commands.focus(); } }}
-      />
-      <span className={`save-state ${saved ? '' : 'pending'}`}>
-        {!saved || saveState === 'saving' ? 'Saving…' : saveState === 'failed' ? <span className="save-failed">Not saved</span> : doc.filePath ? (
-          <button className="link-btn" title={`${doc.filePath}
-Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
-            Saved to {fileName(doc.filePath)}
-          </button>
-        ) : 'Saved to this browser'}
-      </span>
-      <div className="write-header-actions">
-        {isDesktop && <button className="btn ghost" onClick={saveAs}>Save as…</button>}
-        {!split && <ImportButton className="btn ghost"><Icon name="upload" /> Import</ImportButton>}
-        <button
-          className="btn ghost"
-          title={`Versions: save and return to earlier versions of this document${isDesktop ? ' (F5 saves one)' : ''}`}
-          aria-label={split ? 'Versions' : undefined}
-          aria-pressed={versionsOpen}
-          onClick={() => setVersionsOpen((open) => !open)}
-        >
-          <Icon name="history" />{!split && ' Versions'}
-        </button>
-        <ExportMenu getDoc={() => { flush(); return getState().docs[doc.id]; }} label={split ? '' : undefined} className={split ? 'btn ghost' : undefined} />
-        <button
-          className="btn ghost"
-          title={`Focus mode: hide everything but the page (${FOCUS_SHORTCUT})`}
-          aria-label={split ? 'Focus mode' : undefined}
-          onClick={() => onFocusMode(true)}
-        >
-          <Icon name="focus" />{!split && ' Focus'}
-        </button>
-        {split ? (
-          <button
-            className="btn ghost"
-            title="Close this side"
-            aria-label={`Close ${doc.title}`}
-            onClick={() => navigate(`/write/${partnerId}`)}
-          >
-            <Icon name="close" />
-          </button>
-        ) : (
-          <SplitMenu docId={doc.id} />
-        )}
-      </div>
-    </div>
+    <WriteHeader
+      doc={doc}
+      editor={editor}
+      saved={saved}
+      partnerId={partnerId}
+      versionsOpen={versionsOpen}
+      onToggleVersions={() => setVersionsOpen((open) => !open)}
+      onSaveAs={saveAs}
+      getDoc={() => { flush(); return getState().docs[doc.id]; }}
+      onFocusMode={onFocusMode}
+    />
   );
 
   // The shared parts of the page, which the active side fills.
@@ -709,7 +350,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
           onClose={() => setFindOpened(0)}
           onNotice={setNotice}
           onBeforeReplaceAll={() => {
-            if (timer.current !== undefined) flush();
+            saveNow();
             keepRecoveryPoint(RECOVERY_REASONS.replaceAll);
           }}
         />
@@ -719,28 +360,6 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
     </>
   );
 
-  const footer = (
-    <footer className="status-bar" aria-live="polite">
-      <span>
-        {split && <span className="status-doc">{doc.title}</span>}
-        {selectedWords != null ? (
-          <><strong>{fmtNum(selectedWords)}</strong> of {fmtNum(live.words)} {live.words === 1 ? 'word' : 'words'} selected</>
-        ) : (
-          <><strong>{fmtNum(live.words)}</strong> {live.words === 1 ? 'word' : 'words'} in document</>
-        )}
-      </span>
-      {/* The clock changes every second, so it's kept out of what the status bar announces. */}
-      <span aria-live="off"><SprintControl placement="up" /></span>
-      <span>
-        <strong>{fmtNum(todayWords)}</strong> written today
-        <span className="progress inline" aria-hidden="true">
-          <span style={{ width: `${Math.min(100, Math.max(0, (todayWords / target) * 100))}%` }} />
-        </span>
-        <span className="muted">{fmtNum(target)} target</span>
-      </span>
-    </footer>
-  );
-
   return (
     <>
       {active && slots.top && createPortal(top, slots.top)}
@@ -748,7 +367,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
 
       {editor && active && !focus && showChatTip && !chatForm && (
         <ChatTip
-          hidden={settings.chatTipHidden}
+          hidden={chatTipHidden}
           onHiddenChange={actions.setChatTipHidden}
           onClose={() => { setShowChatTip(false); editor.commands.focus(); }}
         />
@@ -820,7 +439,7 @@ Click to show in folder`} onClick={() => desktop!.showInFolder(doc.filePath!)}>
         )}
       </div>
 
-      {active && !focus && slots.bottom && createPortal(footer, slots.bottom)}
+      {active && !focus && slots.bottom && createPortal(<StatusBar title={split ? doc.title : null} editor={editor} live={live} />, slots.bottom)}
     </>
   );
 }

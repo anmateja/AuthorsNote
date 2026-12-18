@@ -1,4 +1,5 @@
 import type { JSONContent } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { countWords } from '../../electron/words.mjs';
 
 export { countWords };
@@ -27,7 +28,27 @@ export function countWordsInJSON(doc: JSONContent): number {
   return countWords(jsonToPlainText(doc));
 }
 
-/** Fast count straight from a ProseMirror document (used while typing). */
-export function countWordsInNode(node: { content: { size: number }; textBetween: (from: number, to: number, blockSep?: string, leafText?: string) => string }): number {
-  return countWords(node.textBetween(0, node.content.size, '\n', '\n'));
+const countInText = (node: PMNode) => countWords(node.textBetween(0, node.content.size, '\n', '\n'));
+
+/** Words in each top-level block seen so far. It holds them weakly, so blocks no longer in use can go. */
+const blockCounts = new WeakMap<PMNode, number>();
+
+/**
+ * Fast count straight from a ProseMirror document, as this runs on every keystroke.
+ * An edit makes new nodes only for what it changed and shares the rest with the old
+ * document, so only the blocks it touched are counted again. A word can't cross from
+ * one top-level block to the next, so adding up the blocks gives the same answer.
+ */
+export function countWordsInNode(node: PMNode): number {
+  if (node.inlineContent) return countInText(node);
+  let total = 0;
+  node.forEach((block) => {
+    let words = blockCounts.get(block);
+    if (words === undefined) {
+      words = countInText(block);
+      blockCounts.set(block, words);
+    }
+    total += words;
+  });
+  return total;
 }

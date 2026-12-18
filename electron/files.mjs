@@ -17,19 +17,32 @@ export { countWords } from './words.mjs';
  * for a moment, and renaming it then fails. Those locks clear quickly, so retry
  * briefly before giving up.
  */
+/**
+ * @param {string} from
+ * @param {string} to
+ * @param {(from: string, to: string) => Promise<void>} [rename]
+ */
 export async function renameWithRetry(from, to, rename = fs.rename) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await rename(from, to);
     } catch (e) {
-      if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e;
+      if (attempt >= 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(errCode(e) ?? '')) throw e;
       await new Promise((r) => setTimeout(r, 50 * 2 ** attempt)); // 50 ms up to 1.6 s
     }
   }
 }
 
+/** The `code` of a failed file operation, such as 'ENOENT'. @param {unknown} e */
+const errCode = (e) => (e instanceof Error && 'code' in e ? String(e.code) : undefined);
+
 /** Writes go through a per-file queue and a temp file + rename, so a crash mid-save never leaves half a document. */
+/** @type {Map<string, Promise<void>>} */
 const queues = new Map();
+/**
+ * @param {string} file
+ * @param {string | Uint8Array} data
+ */
 export function writeAtomic(file, data) {
   const prev = queues.get(file) ?? Promise.resolve();
   const next = prev.catch(() => {}).then(async () => {
@@ -43,8 +56,10 @@ export function writeAtomic(file, data) {
   return next;
 }
 
+/** @param {string} file */
 const pendingWrite = (file) => queues.get(file) ?? Promise.resolve();
 
+/** @param {unknown} p @returns {asserts p is string} */
 export function assertDocPath(p) {
   if (typeof p !== 'string' || !path.isAbsolute(p) || path.extname(p).toLowerCase() !== `.${DOC_EXT}`) {
     throw new Error(`Not an AuthorsNote document path: ${p}`);
@@ -52,6 +67,7 @@ export function assertDocPath(p) {
 }
 
 /** Characters Windows doesn't allow in file names. */
+/** @param {unknown} name */
 export const cleanName = (name) =>
   // oxlint-disable-next-line no-control-regex -- control characters are exactly what this removes.
   (String(name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/[. ]+$/, '').trim() || 'Untitled document').slice(0, 120);
@@ -63,7 +79,13 @@ export const cleanName = (name) =>
  * each overwriting the other. Everything that claims a name runs through here,
  * one at a time.
  */
+/** @type {Promise<unknown>} */
 let nameQueue = Promise.resolve();
+/**
+ * @template T
+ * @param {() => Promise<T>} task
+ * @returns {Promise<T>}
+ */
 function claimingName(task) {
   const run = nameQueue.then(task);
   nameQueue = run.catch(() => {});
@@ -71,9 +93,11 @@ function claimingName(task) {
 }
 
 /** `except` is the item being renamed: its own name counts as free, in any capitalisation. */
+/** @param {string} candidate @param {string} [except] */
 const isFree = (candidate, except) => candidate.toLowerCase() === except?.toLowerCase() || !existsSync(candidate);
 
 /** "Chapter 1.nwd", or "Chapter 1 (2).nwd" if that already exists. */
+/** @param {string} dir @param {string} base @param {string} ext @param {string} [except] */
 function uniquePath(dir, base, ext, except) {
   for (let i = 1; ; i++) {
     const candidate = path.join(dir, `${base}${i === 1 ? '' : ` (${i})`}.${ext}`);
@@ -82,6 +106,7 @@ function uniquePath(dir, base, ext, except) {
 }
 
 /** "My Novel", or "My Novel (2)" if that folder already exists. */
+/** @param {string} parent @param {string} base @param {string} [except] */
 function uniqueDir(parent, base, except) {
   for (let i = 1; ; i++) {
     const candidate = path.join(parent, `${base}${i === 1 ? '' : ` (${i})`}`);
@@ -89,9 +114,11 @@ function uniqueDir(parent, base, except) {
   }
 }
 
+/** @param {string} dir */
 export const isProjectDir = (dir) => path.isAbsolute(dir) && existsSync(path.join(dir, PROJECT_FILE));
 
 /** Project operations only ever touch folders that really are projects. */
+/** @param {unknown} dir @returns {asserts dir is string} */
 export function assertProjectDir(dir) {
   if (typeof dir !== 'string' || !isProjectDir(dir)) throw new Error(`Not an AuthorsNote project folder: ${dir}`);
 }
@@ -99,6 +126,7 @@ export function assertProjectDir(dir) {
 // ---------- documents ----------
 
 /** Creates a new document file in `dir`, named after the title, without overwriting anything. */
+/** @param {string} dir @param {string} title @param {string} data */
 export function createDocFile(dir, title, data) {
   return claimingName(async () => {
     const file = uniquePath(dir, cleanName(title), DOC_EXT);
@@ -108,6 +136,7 @@ export function createDocFile(dir, title, data) {
 }
 
 /** Renames a document file to match its title; returns the (possibly unchanged) path. */
+/** @param {string} file @param {string} title */
 export function renameDocFile(file, title) {
   assertDocPath(file);
   return claimingName(async () => {
@@ -121,6 +150,7 @@ export function renameDocFile(file, title) {
 }
 
 /** Moves a document's file into another folder, never overwriting; returns its new path. */
+/** @param {string} file @param {string} destDir */
 export function moveDocFile(file, destDir) {
   assertDocPath(file);
   return claimingName(async () => {
@@ -131,7 +161,7 @@ export function moveDocFile(file, destDir) {
     try {
       await renameWithRetry(file, target);
     } catch (e) {
-      if (e.code !== 'EXDEV') throw e; // different drive: rename can't work, so copy then delete
+      if (errCode(e) !== 'EXDEV') throw e; // different drive: rename can't work, so copy then delete
       await fs.copyFile(file, target);
       await fs.unlink(file);
     }
@@ -147,44 +177,59 @@ const INDEX_FILE = 'index.json';
 const VERSION_ID = /^[a-z0-9-]{1,64}$/;
 
 /** "Chapter 1.nwd" keeps its versions in "Chapter 1.nwd.history". */
+/** @param {string} file */
 export const historyDir = (file) => `${file}.history`;
 
+/** @param {unknown} id @returns {asserts id is string} */
 function assertVersionId(id) {
   if (typeof id !== 'string' || !VERSION_ID.test(id)) throw new Error(`Not a version ID: ${id}`);
 }
 
+/** @param {string} file @param {string} id */
 function snapshotPath(file, id) {
   assertDocPath(file);
   assertVersionId(id);
   return path.join(historyDir(file), `${id}.json.gz`);
 }
 
+/**
+ * @template T
+ * @param {unknown} e
+ * @param {T} value
+ * @returns {T}
+ */
 const orMissing = (e, value) => {
-  if (e.code === 'ENOENT') return value;
+  if (errCode(e) === 'ENOENT') return value;
   throw e;
 };
 
+/** @param {string} file */
 export async function readHistoryIndex(file) {
   assertDocPath(file);
   return fs.readFile(path.join(historyDir(file), INDEX_FILE), 'utf8').catch((e) => orMissing(e, null));
 }
 
+/** @param {string} file @param {string} data */
 export async function writeHistoryIndex(file, data) {
   assertDocPath(file);
   await writeAtomic(path.join(historyDir(file), INDEX_FILE), data);
 }
 
+/** @param {string} file @param {string} id */
 export const readVersionSnapshot = async (file, id) => fs.readFile(snapshotPath(file, id));
 
+/** @param {string} file @param {string} id @param {Uint8Array} bytes */
 export const writeVersionSnapshot = async (file, id, bytes) => {
   await writeAtomic(snapshotPath(file, id), Buffer.from(bytes));
 };
 
+/** @param {string} file @param {string} id */
 export const deleteVersionSnapshot = async (file, id) => {
-  await fs.unlink(snapshotPath(file, id)).catch((e) => orMissing(e));
+  await fs.unlink(snapshotPath(file, id)).catch((e) => orMissing(e, undefined));
 };
 
 /** Moves a sidecar out of the way under a new name, so nothing in it is ever overwritten. */
+/** @param {string} file */
 export async function setAsideHistory(file) {
   assertDocPath(file);
   const dir = historyDir(file);
@@ -192,6 +237,7 @@ export async function setAsideHistory(file) {
 }
 
 /** Takes a sidecar from `from` to `to`. A different drive means copying it, then deleting the original. */
+/** @param {string} from @param {string} to @param {(from: string, to: string) => Promise<void>} [rename] */
 async function moveHistoryDir(from, to, rename) {
   const source = historyDir(from);
   const target = historyDir(to);
@@ -201,7 +247,7 @@ async function moveHistoryDir(from, to, rename) {
   try {
     await renameWithRetry(source, target, rename);
   } catch (e) {
-    if (e.code !== 'EXDEV') throw e;
+    if (errCode(e) !== 'EXDEV') throw e;
     await fs.cp(source, target, { recursive: true });
     await fs.rm(source, { recursive: true });
   }
@@ -212,11 +258,13 @@ async function moveHistoryDir(from, to, rename) {
  * history must not undo or fail that. The sidecar then stays where it was, which
  * the app notices and tells the writer about.
  */
+/** @param {string} from @param {string} to @param {(from: string, to: string) => Promise<void>} [rename] */
 export async function carryHistory(from, to, rename) {
   await moveHistoryDir(from, to, rename).catch(() => {});
 }
 
 /** Save As: the new file gets its own copy of the history, and the old file keeps its own. */
+/** @param {string} from @param {string} to */
 export async function copyHistoryDir(from, to) {
   assertDocPath(from);
   assertDocPath(to);
@@ -231,37 +279,45 @@ export async function copyHistoryDir(from, to) {
 /** Can't clash with a document's history, as those are named after files ending in .nwd. */
 export const PROJECT_HISTORY_DIR = 'project.history';
 
+/** @param {string} dir */
 function projectHistoryDir(dir) {
   assertProjectDir(dir);
   return path.join(dir, PROJECT_HISTORY_DIR);
 }
 
+/** @param {string} dir @param {string} id */
 function keptCopyPath(dir, id) {
   const folder = projectHistoryDir(dir);
   assertVersionId(id);
   return path.join(folder, `${id}.json.gz`);
 }
 
+/** @param {string} dir */
 export async function readProjectHistoryIndex(dir) {
   return fs.readFile(path.join(projectHistoryDir(dir), INDEX_FILE), 'utf8').catch((e) => orMissing(e, null));
 }
 
+/** @param {string} dir @param {string} data */
 export async function writeProjectHistoryIndex(dir, data) {
   await writeAtomic(path.join(projectHistoryDir(dir), INDEX_FILE), data);
 }
 
 /** A deleted document's version, kept for the project versions that use it. Null if there's no copy. */
+/** @param {string} dir @param {string} id */
 export const readKeptCopy = async (dir, id) => fs.readFile(keptCopyPath(dir, id)).catch((e) => orMissing(e, null));
 
+/** @param {string} dir @param {string} id @param {Uint8Array} bytes */
 export const writeKeptCopy = async (dir, id, bytes) => {
   await writeAtomic(keptCopyPath(dir, id), Buffer.from(bytes));
 };
 
+/** @param {string} dir @param {string} id */
 export const deleteKeptCopy = async (dir, id) => {
-  await fs.unlink(keptCopyPath(dir, id)).catch((e) => orMissing(e));
+  await fs.unlink(keptCopyPath(dir, id)).catch((e) => orMissing(e, undefined));
 };
 
 /** Moves damaged records out of the way under a new name, so nothing in them is ever overwritten. */
+/** @param {string} dir */
 export async function setAsideProjectHistory(dir) {
   const folder = projectHistoryDir(dir);
   if (existsSync(folder)) await renameWithRetry(folder, `${folder}.old-${randomUUID().slice(0, 8)}`);
@@ -270,6 +326,7 @@ export async function setAsideProjectHistory(dir) {
 // ---------- projects: a folder holding project.json and the project's .nwd files ----------
 
 /** Creates a new project folder inside `parentDir`, without reusing an existing folder. */
+/** @param {string} parentDir @param {string} name @param {string} data */
 export function createProjectDir(parentDir, name, data) {
   return claimingName(async () => {
     const dir = uniqueDir(parentDir, cleanName(name));
@@ -279,6 +336,7 @@ export function createProjectDir(parentDir, name, data) {
 }
 
 /** Reads a project folder: its project.json and the .nwd files in it. Null if it isn't one. */
+/** @param {string} dir */
 export async function readProjectDir(dir) {
   if (typeof dir !== 'string' || !isProjectDir(dir)) return null;
   const entries = await fs.readdir(dir);
@@ -288,12 +346,14 @@ export async function readProjectDir(dir) {
   };
 }
 
+/** @param {string} dir @param {string} data */
 export async function writeProjectFile(dir, data) {
   assertProjectDir(dir);
   await writeAtomic(path.join(dir, PROJECT_FILE), data);
 }
 
 /** Renames a project's folder to match its name; returns the (possibly unchanged) path. */
+/** @param {string} dir @param {string} name */
 export async function renameProjectDir(dir, name) {
   assertProjectDir(dir);
   return claimingName(async () => {
@@ -304,6 +364,7 @@ export async function renameProjectDir(dir, name) {
 }
 
 /** Stops a folder being a project: removes project.json, and the folder too if that leaves it empty. */
+/** @param {string} dir */
 export async function dissolveProjectDir(dir) {
   assertProjectDir(dir);
   await fs.unlink(path.join(dir, PROJECT_FILE));
@@ -311,6 +372,7 @@ export async function dissolveProjectDir(dir) {
 }
 
 /** Creates "<parent>\<name>" (never reusing a folder) and writes the files into it. */
+/** @param {string} parentDir @param {string} name @param {{ name: string, bytes: Uint8Array }[]} files */
 export async function writeExportFolder(parentDir, name, files) {
   const dir = await claimingName(async () => {
     const free = uniqueDir(parentDir, cleanName(name));

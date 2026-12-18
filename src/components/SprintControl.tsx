@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { actions, useAppState } from '../lib/store';
+import { actions, useAppStore } from '../lib/store';
 import {
   SPRINT_MAX, SPRINT_MIN, SPRINT_PRESETS, clampMinutes, elapsedMs, formatClock, remainingMs, sprintActions, sprintWords,
   useSprint, wordsPerMinute,
@@ -78,9 +78,9 @@ export function SprintControl({ placement }: { placement: 'up' | 'down' }) {
 }
 
 function SprintStart({ placement }: { placement: 'up' | 'down' }) {
-  const { settings } = useAppState();
+  const sprintMinutes = useAppStore((s) => s.settings.sprintMinutes);
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState(String(settings.sprintMinutes));
+  const [text, setText] = useState(String(sprintMinutes));
   const ref = useRef<HTMLSpanElement>(null);
   const minutes = clampMinutes(text);
 
@@ -112,7 +112,7 @@ function SprintStart({ placement }: { placement: 'up' | 'down' }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         title="Start a word sprint: a timer, and the words you write before it ends"
-        onClick={() => { setText(String(settings.sprintMinutes)); setOpen((o) => !o); }}
+        onClick={() => { setText(String(sprintMinutes)); setOpen((o) => !o); }}
       >
         <Icon name="timer" size={16} /> Sprint
       </button>

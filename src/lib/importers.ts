@@ -4,8 +4,6 @@ import { marked } from 'marked';
 import { htmlToJSON } from './extensions';
 import { countWordsInJSON } from './wordcount';
 
-export const IMPORT_ACCEPT = '.docx,.odt,.rtf,.txt,.md,.markdown,.html,.htm,.text';
-
 export interface ImportResult {
   title: string;
   content: JSONContent;

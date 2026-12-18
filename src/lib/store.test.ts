@@ -1,18 +1,48 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { todayKey } from './dates';
+import { freshStore } from '../../test/freshStore';
 
 let store: typeof import('./store');
 const paragraph = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
 
 /** A fresh copy of the store, as when the app starts, reading what's in localStorage. */
 async function startApp() {
-  vi.resetModules();
-  store = await import('./store');
+  store = await freshStore();
 }
 
 const today = () => store.getState().daily[todayKey()] ?? 0;
 
 beforeEach(startApp);
+
+describe('starting the store', () => {
+  it('reads nothing and changes nothing until initStore is called', async () => {
+    const id = await store.actions.createDoc('Chapter');
+    store.actions.setTheme('dark');
+    delete document.documentElement.dataset.theme;
+    const getItem = vi.spyOn(Storage.prototype, 'getItem');
+    vi.resetModules();
+    const fresh = await import('./store');
+    expect(getItem).not.toHaveBeenCalled();
+    expect(fresh.getState().docs).toEqual({});
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+
+    fresh.initStore();
+    expect(fresh.getState().docs[id].title).toBe('Chapter');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    getItem.mockRestore();
+    delete document.documentElement.dataset.theme;
+  });
+
+  it('starts only once, however often initStore is called', async () => {
+    const listen = vi.spyOn(window, 'addEventListener');
+    vi.resetModules();
+    const fresh = await import('./store');
+    fresh.initStore();
+    fresh.initStore();
+    expect(listen.mock.calls.filter(([type]) => type === 'storage')).toHaveLength(1);
+    listen.mockRestore();
+  });
+});
 
 describe('documents (browser)', () => {
   it('creates a document and remembers it across restarts', async () => {

@@ -27,6 +27,26 @@ export interface ThirdParty {
   text: string | null;
 }
 
+/**
+ * The desktop app's spelling dictionaries (electron/dictionaries), which aren't npm packages.
+ * Each one's notice is read from the file that ships beside it.
+ */
+export function dictionaryNotices(root: string): ThirdParty[] {
+  const folder = path.join(root, 'electron', 'dictionaries');
+  return fs.readdirSync(folder).flatMap((file) => {
+    const found = /^(en-[A-Z]{2})-(\d+-\d+)\.bdic$/.exec(file);
+    if (!found) return [];
+    const [, language, version] = found;
+    return [{
+      name: `Spelling dictionary (${language})`,
+      version: version.replace('-', '.'),
+      licence: 'SCOWL, with Ispell (BSD) and others: see the notice',
+      url: 'https://chromium.googlesource.com/chromium/deps/hunspell_dictionaries/',
+      text: fs.readFileSync(path.join(folder, `README_${language.replace('-', '_')}.txt`), 'utf8'),
+    }];
+  });
+}
+
 /** The folder of the package a file belongs to, or null for files outside node_modules. */
 export function packageDir(file: string): string | null {
   const clean = file.replace(/^\0+/, '').replace(/[?#].*$/, '').replace(/\\/g, '/');
@@ -178,7 +198,7 @@ export function thirdPartyLicences({ desktop = false } = {}): Plugin {
       for (const chunk of Object.values(bundle)) {
         if (chunk.type === 'chunk') files.push(...Object.keys(chunk.modules), ...chunk.moduleIds);
       }
-      const packages = collectPackages(files, desktop ? runtimeDirs(root) : []);
+      const packages = [...collectPackages(files, desktop ? runtimeDirs(root) : []), ...(desktop ? dictionaryNotices(root) : [])];
       this.emitFile({ type: 'asset', fileName: LICENCES_FILE, source: renderLicences(packages, { desktop }) });
     },
     configureServer(server) {

@@ -20,7 +20,7 @@ for (const suite of suites) {
   failed += fail.length + (pass + fail.length === 0 || r.status ? 1 : 0);
   console.log(`${fail.length || !pass ? '✖' : '✔'} ${suite}: ${pass} passed${fail.length ? `, ${fail.length} failed` : ''}`);
   for (const l of fail) console.log(`    ${l}`);
-  for (const l of lines.filter((x) => x.startsWith('ALERT'))) console.log(`    ${l}`);
+  for (const l of lines.filter((x) => x.startsWith('ALERT') || x.startsWith('NOTE'))) console.log(`    ${l}`);
   if (!pass && !fail.length) console.log(lines.slice(0, 8).join('\n'));
 }
 

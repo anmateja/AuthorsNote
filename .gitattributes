@@ -1,0 +1,2 @@
+# Dictionaries must never have their line endings changed.
+*.bdic binary

@@ -8,7 +8,7 @@ import {
   type BuiltInFormat, type CustomFormat, type FormatSpec,
 } from '../lib/docFormats';
 import { firstFont } from '../lib/fonts';
-import { actions, newId, useAppState } from '../lib/store';
+import { actions, newId, useAppStore } from '../lib/store';
 
 /**
  * The toolbar's Format button: the built-in formats, the writer's saved custom
@@ -20,7 +20,7 @@ export function FormatMenu({ editor, current, onNotice }: {
   current: FormatSpec | null;
   onNotice: (message: string) => void;
 }) {
-  const { settings } = useAppState();
+  const customFormats = useAppStore((s) => s.settings.customFormats);
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -71,8 +71,8 @@ export function FormatMenu({ editor, current, onNotice }: {
               <small>{DOC_FORMATS[id].summary}</small>
             </button>
           ))}
-          {settings.customFormats.length > 0 && <div className="menu-sep" role="separator" />}
-          {settings.customFormats.map((f) => (
+          {customFormats.length > 0 && <div className="menu-sep" role="separator" />}
+          {customFormats.map((f) => (
             <button key={f.id} type="button" role="menuitemradio" aria-checked={isCurrent(f.id)}
               onMouseDown={(e) => e.preventDefault()} onClick={() => choose(f)}>
               {f.name}

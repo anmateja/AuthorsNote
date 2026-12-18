@@ -99,9 +99,28 @@ describe('choosing the drafts', () => {
     expect(document.querySelector('.diff-added')).toHaveTextContent('old');
   });
 
-  it("explains itself when the document isn't there", async () => {
+  it("explains itself when the document isn't there, as the Write page does", async () => {
     render(app('nothing'));
-    expect(await screen.findByText(/isn't in your list/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Document not found' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Back to home' }));
+    expect(await screen.findByText('Home')).toBeInTheDocument();
+  });
+
+  it("says so when the composition can't be opened, and can start over", async () => {
+    const { id } = await twoDocs();
+    const read = vi.spyOn(actions, 'readCompose').mockRejectedValueOnce(new Error('Its saved choices are damaged.'));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(app(id));
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByRole('heading', { name: "Couldn't open this composition" })).toBeInTheDocument();
+    expect(alert).toHaveTextContent('Its saved choices are damaged.');
+    expect(within(alert).getByRole('link', { name: 'Back to writing' })).toHaveAttribute('href', `/write/${id}`);
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Start over' }));
+    expect(await screen.findByRole('button', { name: 'Start composing' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    read.mockRestore();
+    vi.restoreAllMocks();
   });
 });
 
