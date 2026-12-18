@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
  * nothing else may load there: not any local file, and not an address that only starts the same.
  * Windows paths ignore capitals, so these do too.
  */
+/** @param {string} url @param {{ appFile: string, devUrl?: string }} where */
 export function isAppPage(url, { appFile, devUrl }) {
   let target;
   try {

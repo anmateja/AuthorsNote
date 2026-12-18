@@ -1,0 +1,6 @@
+{
+  // The Electron code is plain JavaScript, checked from its JSDoc comments. This is part of `npm run typecheck`.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "allowJs": true, "checkJs": true, "types": ["node"], "noUnusedLocals": false, "noUnusedParameters": false },
+  "include": ["electron/**/*.mjs", "electron/**/*.cjs", "electron/*.d.mts"]
+}
