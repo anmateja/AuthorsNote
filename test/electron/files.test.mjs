@@ -8,7 +8,7 @@ import {
   assertDocPath, assertProjectDir, carryHistory, cleanName, copyHistoryDir, countWords, createDocFile, createProjectDir,
   deleteKeptCopy, deleteVersionSnapshot, dissolveProjectDir, historyDir, moveDocFile, PROJECT_HISTORY_DIR, readHistoryIndex, readKeptCopy, readProjectDir,
   readProjectHistoryIndex, setAsideProjectHistory, writeKeptCopy, writeProjectHistoryIndex,
-  readVersionSnapshot, renameDocFile, renameProjectDir, renameWithRetry, setAsideHistory, writeAtomic, writeExportFolder,
+  readDocChecked, readVersionSnapshot, renameDocFile, renameProjectDir, renameWithRetry, setAsideHistory, writeAtomic, writeDocChecked, writeExportFolder,
   writeHistoryIndex, writeVersionSnapshot,
 } from '../../electron/files.mjs';
 
@@ -125,6 +125,74 @@ describe('writeAtomic', () => {
     }
     expect(list()).toEqual([]);
   });
+});
+
+describe('saving a document that something else may have changed', () => {
+  const file = () => path.join(dir, 'Chapter.an');
+
+  it('just saves when the file is as the app last read or wrote it', async () => {
+    fs.writeFileSync(file(), 'first');
+    const { revision } = await readDocChecked(file());
+    const saved = await writeDocChecked(file(), 'second', revision);
+    expect(saved.keptCopy).toBeUndefined();
+    expect(read(file())).toBe('second');
+    // The revision it gives back is the one for the next save.
+    const next = await writeDocChecked(file(), 'third', saved.revision);
+    expect(next.keptCopy).toBeUndefined();
+    expect(list()).toEqual(['Chapter.an']);
+  });
+
+  it('keeps what something else wrote in a copy beside the document, then saves', async () => {
+    fs.writeFileSync(file(), 'first');
+    const { revision } = await readDocChecked(file());
+    fs.writeFileSync(file(), 'written elsewhere');
+    const saved = await writeDocChecked(file(), 'second', revision);
+    expect(read(file())).toBe('second');
+    expect(saved.keptCopy).toMatch(/Chapter \(outside changes, \d{4}-\d\d-\d\d \d{4}\)\.an$/);
+    expect(read(saved.keptCopy)).toBe('written elsewhere');
+    expect(path.dirname(saved.keptCopy)).toBe(dir);
+  });
+
+  it('does not mind a file whose time changed but whose text did not', async () => {
+    fs.writeFileSync(file(), 'first');
+    const { revision } = await readDocChecked(file());
+    const later = new Date(Date.now() + 60000);
+    fs.utimesSync(file(), later, later);
+    const saved = await writeDocChecked(file(), 'second', revision);
+    expect(saved.keptCopy).toBeUndefined();
+    expect(list()).toEqual(['Chapter.an']);
+  });
+
+  it('does not keep a copy of a file that already says what is being saved', async () => {
+    fs.writeFileSync(file(), 'first');
+    const { revision } = await readDocChecked(file());
+    fs.writeFileSync(file(), 'same');
+    expect((await writeDocChecked(file(), 'same', revision)).keptCopy).toBeUndefined();
+    expect(list()).toEqual(['Chapter.an']);
+  });
+
+  it('numbers the copy when there is already one from the same minute', async () => {
+    fs.writeFileSync(file(), 'first');
+    const { revision } = await readDocChecked(file());
+    fs.writeFileSync(file(), 'elsewhere 1');
+    const one = await writeDocChecked(file(), 'second', revision);
+    fs.writeFileSync(file(), 'elsewhere 2');
+    const two = await writeDocChecked(file(), 'third', one.revision);
+    expect(two.keptCopy).not.toBe(one.keptCopy);
+    expect(read(one.keptCopy)).toBe('elsewhere 1');
+    expect(read(two.keptCopy)).toBe('elsewhere 2');
+  });
+
+  it('saves a file that has been deleted, and a document with no revision yet', async () => {
+    fs.writeFileSync(file(), 'first');
+    const { revision } = await readDocChecked(file());
+    fs.rmSync(file());
+    expect((await writeDocChecked(file(), 'again', revision)).keptCopy).toBeUndefined();
+    fs.writeFileSync(file(), 'whatever');
+    expect((await writeDocChecked(file(), 'fresh', undefined)).keptCopy).toBeUndefined();
+    expect(list()).toEqual(['Chapter.an']);
+  });
+
 });
 
 describe('documents from before the rename, which end in .nwd', () => {

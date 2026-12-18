@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import {
   assertDocPath, assertProjectDir, cleanName, copyHistoryDir, countWords, createDocFile, createProjectDir,
   deleteKeptCopy, deleteVersionSnapshot, dissolveProjectDir, DOC_EXT, DOC_EXTS, hasDocExt, historyDir, moveDocFile, PROJECT_HISTORY_DIR,
-  readHistoryIndex, readKeptCopy, readProjectDir, readProjectHistoryIndex, readVersionSnapshot, renameDocFile,
-  renameProjectDir, setAsideHistory, setAsideProjectHistory, writeAtomic, writeExportFolder, writeHistoryIndex,
+  readDocChecked, readHistoryIndex, readKeptCopy, readProjectDir, readProjectHistoryIndex, readVersionSnapshot, renameDocFile,
+  renameProjectDir, setAsideHistory, setAsideProjectHistory, writeAtomic, writeDocChecked, writeExportFolder, writeHistoryIndex,
   writeKeptCopy, writeProjectFile, writeProjectHistoryIndex, writeVersionSnapshot,
 } from './files.mjs';
 import { isAppPage } from './navigation.mjs';
@@ -387,12 +387,12 @@ function registerIpc() {
 
   handle('readDoc', async (file) => {
     assertDocPath(file);
-    return fs.readFile(file, 'utf8');
+    return readDocChecked(file);
   });
 
-  handle('writeDoc', async (file, data) => {
+  handle('writeDoc', async (file, data, expectedRevision) => {
     assertDocPath(file);
-    await writeAtomic(file, data);
+    return writeDocChecked(file, data, expectedRevision);
   });
 
   handle('createDoc', createDocFile);

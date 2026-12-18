@@ -8,7 +8,7 @@ import {
   deleteKeptCopy, readKeptCopy, readProjectHistoryIndex, setAsideProjectHistory, writeKeptCopy, writeProjectHistoryIndex, PROJECT_HISTORY_DIR,
   assertDocPath, copyHistoryDir, createDocFile, createProjectDir, deleteVersionSnapshot, dissolveProjectDir, historyDir,
   moveDocFile, readHistoryIndex, readProjectDir, readVersionSnapshot, renameDocFile, renameProjectDir, setAsideHistory,
-  writeAtomic, writeHistoryIndex, writeProjectFile, writeVersionSnapshot,
+  readDocChecked, writeDocChecked, writeHistoryIndex, writeProjectFile, writeVersionSnapshot,
 } from '../../electron/files.mjs';
 import { freshStore } from '../freshStore';
 
@@ -24,8 +24,8 @@ beforeEach(async () => {
   window.desktop = {
     defaultDocsDir: async () => dir,
     exists: async (p) => fs.existsSync(p),
-    readDoc: async (p) => fs.readFileSync(p, 'utf8'),
-    writeDoc: async (p, data) => { assertDocPath(p); await writeAtomic(p, data); },
+    readDoc: async (p) => readDocChecked(p),
+    writeDoc: async (p, data, expected) => { assertDocPath(p); return writeDocChecked(p, data, expected); },
     createDoc: createDocFile,
     renameDoc: renameDocFile,
     moveDoc: moveDocFile,

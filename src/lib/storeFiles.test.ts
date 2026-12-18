@@ -19,11 +19,19 @@ function fakeDesktop(initial: string) {
       reads.push(path);
       const text = files.get(path) ?? '';
       if (readHold) await readHold; // The file is read, but the answer is slow to arrive.
-      return text;
+      return { text, revision: text };
     },
-    writeDoc: async (path: string, data: string) => {
+    // The revision is the text itself, which is all a fake needs to tell whether the file changed.
+    writeDoc: async (path: string, data: string, expected?: string | null) => {
       if (hold) await hold;
+      const current = files.get(path);
+      let keptCopy: string | undefined;
+      if (expected && current !== undefined && current !== expected && current !== data) {
+        keptCopy = path.replace('.an', ' (outside changes).an');
+        files.set(keptCopy, current);
+      }
       files.set(path, data);
+      return { revision: data, keptCopy };
     },
     exists: async (path: string) => files.has(path),
     takePendingOpens: async () => [],
@@ -104,5 +112,48 @@ describe('reading a document file while a save is on its way', () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(textOf(store.getState().docs[id])).toBe('typed meanwhile');
     expect(textOf(JSON.parse(fake.files.get(PATH)!))).toBe('typed meanwhile');
+  });
+});
+
+describe('a file that something else changed while it was open', () => {
+  it('keeps what was in it before replacing it with the writer\'s text, and says so', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    const outside = saved('changed elsewhere');
+    fake.files.set(PATH, outside);
+
+    store.actions.saveContent(id, paragraph('typed here'), 2, 0);
+    await new Promise((r) => setTimeout(r, 10));
+
+    expect(textOf(JSON.parse(fake.files.get(PATH)!))).toBe('typed here');
+    expect(fake.files.get('C:\\Docs\\Chapter (outside changes).an')).toBe(outside);
+    expect(store.getState().fileNotices).toHaveLength(1);
+    expect(store.getState().fileNotices[0]).toContain('Chapter (outside changes).an');
+  });
+
+  it('is not mentioned again when later saves have nothing to keep', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    fake.files.set(PATH, saved('changed elsewhere'));
+    store.actions.saveContent(id, paragraph('first'), 1, 0);
+    await new Promise((r) => setTimeout(r, 10));
+    store.actions.saveContent(id, paragraph('second'), 1, 0);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(store.getState().fileNotices).toHaveLength(1);
+    expect(textOf(JSON.parse(fake.files.get(PATH)!))).toBe('second');
+  });
+
+  it('is not a conflict when the writer\'s own saves are all that changed it', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    for (const text of ['one', 'two', 'three']) {
+      store.actions.saveContent(id, paragraph(text), 1, 0);
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    expect(store.getState().fileNotices).toEqual([]);
+    expect([...fake.files.keys()]).toEqual([PATH]);
   });
 });

@@ -83,6 +83,10 @@ export const settingsActions = {
     setState({ recoveredData: [] });
   },
 
+  dismissFileNotices() {
+    setState({ fileNotices: [] });
+  },
+
   setStorageWarningHidden(storageWarningHidden: boolean) {
     updateSettings({ storageWarningHidden });
   },

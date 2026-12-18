@@ -2,7 +2,7 @@
  * The desktop app's file queue, and whether each document's latest text has been saved.
  */
 import { useSyncExternalStore } from 'react';
-import { desktop, serializeDoc } from '../desktop';
+import { desktop, fileName, serializeDoc } from '../desktop';
 import { errorText, setState, state, type SaveState } from './state';
 
 /**
@@ -57,8 +57,15 @@ export function scheduleFileSave(id: string) {
     saveQueued.delete(id);
     const doc = state.docs[id];
     if (doc?.filePath && doc.status === 'ready') {
-      await desktop!.writeDoc(doc.filePath, serializeDoc(doc));
+      const { revision, keptCopy } = await desktop!.writeDoc(doc.filePath, serializeDoc(doc), doc.revision);
+      const now = state.docs[id];
+      if (now) setState({ docs: { ...state.docs, [id]: { ...now, revision } } });
       if (state.storageError) setState({ storageError: null });
+      if (keptCopy) {
+        setState({
+          fileNotices: [...state.fileNotices, `"${doc.title}" was changed outside AuthorsNote while it was open. Your text is saved, and what the other change left in the file is kept as "${fileName(keptCopy)}", in the same folder`],
+        });
+      }
     }
     finish('saved');
   }).catch((e) => {

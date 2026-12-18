@@ -68,6 +68,7 @@ function Layout() {
   const storageError = useAppStore((s) => s.storageError);
   const storageAtRisk = useAppStore((s) => s.storageAtRisk);
   const recoveredData = useAppStore((s) => s.recoveredData);
+  const fileNotices = useAppStore((s) => s.fileNotices);
   const storageWarningHidden = useAppStore((s) => s.settings.storageWarningHidden);
   const lastId = useAppStore((s) => {
     const id = s.settings.lastEditedId;
@@ -99,6 +100,12 @@ function Layout() {
             has been kept in its storage, so it may still be possible to recover it.
           </span>
           <button className="btn small" onClick={actions.dismissRecoveredData}>Close</button>
+        </div>
+      )}
+      {fileNotices.length > 0 && (
+        <div className="banner error split-banner" role="alert">
+          <span>{fileNotices.join('. ')}.</span>
+          <button className="btn small" onClick={actions.dismissFileNotices}>Close</button>
         </div>
       )}
       {desktop && <UpdateBanner />}
