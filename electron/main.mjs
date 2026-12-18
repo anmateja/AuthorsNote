@@ -107,9 +107,17 @@ async function prepareSpelling() {
   }
 }
 
+/**
+ * The end-to-end tests can run with the window off the screen (`npm run test:e2e:hidden`), so they don't take
+ * over the desktop. It's still a real, shown window, because some checks need real focus and visibility.
+ * Only an app run from source honours this: an installed copy always opens where the writer can see it.
+ */
+const HIDDEN = !app.isPackaged && process.env.NW_E2E_HIDDEN === '1';
+
 function createWindow() {
   restoreTheme();
   win = new BrowserWindow({
+    ...(HIDDEN ? { x: -32000, y: -32000, skipTaskbar: true } : {}),
     // Matches --bg in styles.css, so the window isn't white while the page loads.
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#121211' : '#f4f2ee',
     width: 1280,

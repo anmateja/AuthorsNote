@@ -43,7 +43,7 @@ npm test
 ```
 
 If your change touches the desktop app (menus, windows, files, the `electron/` folder), also run
-`npm run test:e2e`. It takes a few minutes. On GitHub it runs after each merge and every night, not on pull requests.
+`npm run test:e2e`. It takes a few minutes. On GitHub it runs after each merge and every night, not on pull requests. To keep it off your screen, use `npm run test:e2e:hidden`.
 
 Please also:
 

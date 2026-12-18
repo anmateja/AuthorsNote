@@ -261,6 +261,7 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 | `npm test` | Runs the unit tests once (about a minute) |
 | `npm run test:watch` | Re-runs the affected tests as you edit |
 | `npm run test:e2e` | Builds the desktop app, then runs the end-to-end tests on it (a few minutes) |
+| `npm run test:e2e:hidden` | The same, with the app's windows kept off the screen, so it doesn't take over your desktop |
 | `npm run bench` | Times word counting, saving, comparing and matching on a 100,000-word novel |
 | `npm run check:bundle` | After a build, checks that the JavaScript loaded at startup is within its size limit |
 

@@ -24,6 +24,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "npm run desktop:build && node e2e/run.mjs",
+    "test:e2e:hidden": "npm run desktop:build && node e2e/run.mjs --hidden",
     "bench": "vitest bench --run",
     "check:bundle": "node scripts/check-bundle-size.mjs"
   },
