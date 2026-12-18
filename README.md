@@ -281,6 +281,8 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 
 ## Code map
 
+For how the parts fit together, with a keystroke followed to the disk, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 - `src/lib/store/`: the app's store, started by `initStore()` in `src/main.tsx`
   - `index.ts`: `initStore()`, desktop startup, catching up with the browser app's other tabs, and `actions`, which puts together the actions below
   - `documents.ts`: storing documents, their desktop files, words credited to them (word-count deltas live here), and the document actions
