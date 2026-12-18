@@ -29,7 +29,7 @@ export {
 } from './state';
 export { getSaveState, registerFlusher, saveEverything, useSaveState } from './fileQueue';
 export { canDismiss as canDismissProblem } from './problems';
-export { owedCredit, resolveSaveDir } from './documents';
+export { resolveSaveDir } from './documents';
 export { projectDaily, projectGoalFor } from './projects';
 export { goalFor } from './settings';
 
