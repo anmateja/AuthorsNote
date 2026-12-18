@@ -22,6 +22,8 @@ agree that your contribution is released under the same licence. There's no sepa
 
 ## Getting set up
 
+New to the code? [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how it fits together.
+
 You'll need Node 26 (`.nvmrc` has the version).
 
 ```bash
