@@ -1,5 +1,6 @@
 // @vitest-environment node
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -88,6 +89,41 @@ describe('writeAtomic', () => {
     await Promise.all([1, 2, 3, 4, 5].map((n) => writeAtomic(file, `version ${n}`)));
     expect(read(file)).toBe('version 5');
     expect(list()).toEqual(['a.an']);
+  });
+
+  it('has the text on the disk before the new file takes the document\'s name', async () => {
+    const file = path.join(dir, 'a.an');
+    const order = [];
+    const realOpen = fsp.open.bind(fsp);
+    const spy = vi.spyOn(fsp, 'open').mockImplementation(async (...args) => {
+      const handle = await realOpen(...args);
+      const sync = handle.sync.bind(handle);
+      handle.sync = async () => { order.push('sync'); return sync(); };
+      return handle;
+    });
+    const rename = vi.spyOn(fsp, 'rename').mockImplementation(async (...args) => {
+      order.push('rename');
+      return fs.renameSync(...args);
+    });
+    try {
+      await writeAtomic(file, 'text');
+    } finally {
+      spy.mockRestore();
+      rename.mockRestore();
+    }
+    expect(order).toEqual(['sync', 'rename']);
+    expect(read(file)).toBe('text');
+  });
+
+  it('leaves no temp file behind when the write fails', async () => {
+    const file = path.join(dir, 'a.an');
+    const rename = vi.spyOn(fsp, 'rename').mockRejectedValue(Object.assign(new Error('nope'), { code: 'ENOSPC' }));
+    try {
+      await expect(writeAtomic(file, 'text')).rejects.toThrow('nope');
+    } finally {
+      rename.mockRestore();
+    }
+    expect(list()).toEqual([]);
   });
 });
 

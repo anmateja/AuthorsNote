@@ -45,6 +45,23 @@ export async function renameWithRetry(from, to, rename = fs.rename) {
 /** The `code` of a failed file operation, such as 'ENOENT'. @param {unknown} e */
 const errCode = (e) => (e instanceof Error && 'code' in e ? String(e.code) : undefined);
 
+/**
+ * Writes a file and waits for the system to put it on the disk, not just in its cache.
+ * Without that, a power cut just after the rename below could leave the new name
+ * pointing at an empty or partly written file.
+ * @param {string} file
+ * @param {string | Uint8Array} data
+ */
+async function writeAndSync(file, data) {
+  const handle = await fs.open(file, 'w');
+  try {
+    await handle.writeFile(data);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 /** Writes go through a per-file queue and a temp file + rename, so a crash mid-save never leaves half a document. */
 /** @type {Map<string, Promise<void>>} */
 const queues = new Map();
@@ -57,8 +74,13 @@ export function writeAtomic(file, data) {
   const next = prev.catch(() => {}).then(async () => {
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
-    await fs.writeFile(tmp, data);
-    await renameWithRetry(tmp, file);
+    try {
+      await writeAndSync(tmp, data);
+      await renameWithRetry(tmp, file);
+    } catch (e) {
+      await fs.rm(tmp, { force: true }).catch(() => {}); // Don't leave half a temp file beside the document.
+      throw e;
+    }
   });
   queues.set(file, next);
   next.finally(() => { if (queues.get(file) === next) queues.delete(file); }).catch(() => {});

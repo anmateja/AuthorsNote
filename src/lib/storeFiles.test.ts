@@ -1,0 +1,108 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { freshStore } from '../../test/freshStore';
+import { serializeDoc } from './desktop';
+
+const paragraph = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+const textOf = (doc?: { content: { content?: { content?: { text?: string }[] }[] } }) => doc?.content.content?.[0]?.content?.[0]?.text;
+const PATH = 'C:\\Docs\\Chapter.an';
+
+/** A desktop whose files are in memory, and whose writes can be held up to see what happens meanwhile. */
+function fakeDesktop(initial: string) {
+  const files = new Map([[PATH, initial]]);
+  let release: () => void = () => {};
+  let hold: Promise<void> | null = null;
+  let releaseRead: () => void = () => {};
+  let readHold: Promise<void> | null = null;
+  const reads: string[] = [];
+  const api = {
+    readDoc: async (path: string) => {
+      reads.push(path);
+      const text = files.get(path) ?? '';
+      if (readHold) await readHold; // The file is read, but the answer is slow to arrive.
+      return text;
+    },
+    writeDoc: async (path: string, data: string) => {
+      if (hold) await hold;
+      files.set(path, data);
+    },
+    exists: async (path: string) => files.has(path),
+    takePendingOpens: async () => [],
+    readProject: async () => null,
+    defaultDocsDir: async () => 'C:\\Docs',
+    setTheme: () => {},
+    onMenu: () => () => {},
+    onOpenPath: () => () => {},
+    onPrepareClose: () => () => {},
+  };
+  return {
+    api, files, reads,
+    /** Writes wait until `releaseWrites` is called. */
+    holdWrites() { hold = new Promise((r) => { release = r; }); },
+    releaseWrites() { release(); hold = null; },
+    holdReads() { readHold = new Promise((r) => { releaseRead = r; }); },
+    releaseReads() { releaseRead(); readHold = null; },
+  };
+}
+
+async function startDesktopApp(fake: ReturnType<typeof fakeDesktop>) {
+  (window as unknown as { desktop: unknown }).desktop = fake.api;
+  return freshStore();
+}
+
+afterEach(() => { delete (window as unknown as { desktop?: unknown }).desktop; });
+
+const saved = (text: string) => serializeDoc({
+  title: 'Chapter', content: paragraph(text), wordCount: 1, createdAt: 1, updatedAt: 1,
+});
+
+describe('reading a document file while a save is on its way', () => {
+  it('waits for the save, so the old text from the file does not replace the newer text', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+
+    // The writer types, and the save starts, but hasn't reached the file.
+    fake.holdWrites();
+    store.actions.saveContent(id, paragraph('new'), 1, 0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(textOf(JSON.parse(fake.files.get(PATH)!))).toBe('old');
+
+    // The same file is opened again, such as by double-clicking it in Explorer.
+    const reopened = store.actions.openPaths([PATH]);
+    await new Promise((r) => setTimeout(r, 0));
+    fake.releaseWrites();
+    await reopened;
+
+    expect(textOf(store.getState().docs[id])).toBe('new');
+    expect(textOf(JSON.parse(fake.files.get(PATH)!))).toBe('new');
+  });
+
+  it('is the same when the file is picked again after it moved', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    fake.holdWrites();
+    store.actions.saveContent(id, paragraph('new'), 1, 0);
+    await new Promise((r) => setTimeout(r, 0));
+    const reread = store.actions.reopenDoc(id);
+    await new Promise((r) => setTimeout(r, 0));
+    fake.releaseWrites();
+    await reread;
+    expect(textOf(store.getState().docs[id])).toBe('new');
+  });
+
+  it('keeps what the writer types while the file is being read', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    fake.holdReads();
+    const reopened = store.actions.openPaths([PATH]);
+    await new Promise((r) => setTimeout(r, 0));
+    store.actions.saveContent(id, paragraph('typed meanwhile'), 2, 0);
+    fake.releaseReads();
+    await reopened;
+    await new Promise((r) => setTimeout(r, 10));
+    expect(textOf(store.getState().docs[id])).toBe('typed meanwhile');
+    expect(textOf(JSON.parse(fake.files.get(PATH)!))).toBe('typed meanwhile');
+  });
+});
