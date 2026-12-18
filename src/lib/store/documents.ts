@@ -78,10 +78,12 @@ export function assignProject(id: string, projectId: string | null, patch: Parti
 /** Adds a file to the document list, or refreshes the existing entry for it. */
 export async function addDocFromFile(path: string): Promise<string> {
   const known = Object.values(state.docs).find((d) => samePath(d.filePath, path));
+  const editedAt = known?.updatedAt;
   const file = await readDocFile(path);
   if (known) {
-    // Re-read it: the file may have been changed or restored since.
-    assignProject(known.id, projectForPath(path), readFromFile(file));
+    // Re-read it: the file may have been changed or restored since. Unless the writer typed
+    // while it was being read: what they typed is newer than the file.
+    if (state.docs[known.id]?.updatedAt === editedAt) assignProject(known.id, projectForPath(path), readFromFile(file));
     return known.id;
   }
   const doc: WritingDoc = {
@@ -100,9 +102,13 @@ export async function saveDir(projectId?: string | null): Promise<string> {
   return desktop!.defaultDocsDir();
 }
 
-/** Reads a document file. Opening isn't writing, so no words are credited. */
-export async function readDocFile(path: string) {
-  return parseDoc(await desktop!.readDoc(path));
+/**
+ * Reads a document file, in its turn in the file queue. A save still on its way to the file
+ * finishes first, so what's read is never older than what the writer last typed.
+ * Opening isn't writing, so no words are credited.
+ */
+export function readDocFile(path: string) {
+  return enqueueFileTask(async () => parseDoc(await desktop!.readDoc(path)));
 }
 
 /** What a document becomes once its file has been read. */
@@ -247,8 +253,9 @@ export const documentActions = {
   async reopenDoc(id: string) {
     const path = state.docs[id]?.filePath;
     if (!path) return;
-    const file = await enqueueFileTask(() => readDocFile(path));
-    assignProject(id, projectForPath(path), readFromFile(file));
+    const editedAt = state.docs[id]?.updatedAt;
+    const file = await readDocFile(path);
+    if (state.docs[id]?.updatedAt === editedAt) assignProject(id, projectForPath(path), readFromFile(file));
   },
 
   /** Browser: picks up the latest stored copy of a document, which another tab may have just saved. */
