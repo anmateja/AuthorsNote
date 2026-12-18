@@ -50,9 +50,11 @@ try {
     await page.locator('.brand').click();
     await page.waitForSelector('.doc-list');
   }
-  await wait(600);
-  const saved = docFiles().map((f) => JSON.stringify(JSON.parse(fs.readFileSync(path.join(folder, f), 'utf8')).content));
-  check('each file keeps its own text', saved.some((s) => s.includes('text for the first')) && saved.some((s) => s.includes('text for the second')));
+  // Saves reach the disk a moment after the page asks, and how long that takes depends on the machine.
+  const savedTexts = () => docFiles().map((f) => JSON.stringify(JSON.parse(fs.readFileSync(path.join(folder, f), 'utf8')).content));
+  const keepsOwnText = () => savedTexts().some((s) => s.includes('text for the first')) && savedTexts().some((s) => s.includes('text for the second'));
+  for (let waited = 0; waited < 8000 && !keepsOwnText(); waited += 200) await wait(200);
+  check('each file keeps its own text', keepsOwnText(), docFiles().map((f) => f + ': ' + savedTexts()[docFiles().indexOf(f)].slice(0, 120)).join(' ; '));
 } catch (e) {
   check('test run completed', false, e.stack?.split('\n').slice(0, 3).join(' / '));
 } finally {

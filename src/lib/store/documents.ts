@@ -5,10 +5,11 @@
 import type { JSONContent } from '@tiptap/core';
 import { EMPTY_DOC } from '../emptyDoc';
 import { todayKey, type DayKey } from '../dates';
+import { createStore } from '../createStore';
 import { desktop, dirName, parseDoc, serializeDoc } from '../desktop';
 import { errorText, newId, setState, state, type AppState, type DocLog, type WritingDoc } from './state';
 import { DAILY_KEY, DOC_LOG_KEY, DOC_PREFIX, readDaily, readDocEntry, readDocLog, write } from './persistence';
-import { enqueueFileTask, scheduleFileSave, setSaveState } from './fileQueue';
+import { enqueueFileTask, getSaveState, onDocSaved, scheduleFileSave, setSaveState } from './fileQueue';
 import { updateSettings } from './settings';
 import { deleteHistory, keepForProjectVersions } from './history';
 
@@ -28,6 +29,36 @@ function writeDocLog(docLog: Record<string, DocLog>) {
   write(DOC_LOG_KEY, docLog);
   return docLog;
 }
+
+/**
+ * Words earned in text that hasn't reached storage yet, by document. They're added to the day
+ * once it has, so a save that fails doesn't count words that were never kept, which would count
+ * them again when the writer types them again.
+ */
+const creditOwed = new Map<string, number>();
+
+/** The words owed across all documents, for screens that show today's total including them. */
+export const owedCredit = createStore({ total: 0 });
+
+function setOwed(id: string, credit: number | undefined) {
+  if (credit) creditOwed.set(id, credit);
+  else creditOwed.delete(id);
+  owedCredit.set({ total: [...creditOwed.values()].reduce((a, b) => a + b, 0) });
+}
+
+/** Adds what a document's saved text has earned to today's tally and the document's log, never taking the day below zero. */
+function settleCredit(id: string) {
+  const credit = creditOwed.get(id);
+  if (!credit) return setOwed(id, undefined);
+  // Taken off and added to the day in one step, so the total shown doesn't dip between them.
+  const today = (readDaily() ?? state.daily)[todayKey()] ?? 0;
+  const applied = credit < 0 ? Math.max(credit, -Math.max(0, today)) : credit;
+  const doc = state.docs[id];
+  setState({ daily: addToToday(applied), ...(doc ? { docLog: logWords(doc, applied) } : {}) });
+  setOwed(id, undefined);
+}
+
+onDocSaved(settleCredit);
 
 /** Adds words to a document's daily log. */
 function logWords(doc: WritingDoc, credit: number): Record<string, DocLog> {
@@ -160,16 +191,17 @@ export const documentActions = {
   },
 
   /**
-   * Saves editor content and adds `credit` (words gained or lost since the last
-   * save, as worked out by CreditTracker) to today's tally, never taking it below zero.
+   * Saves editor content, and once it has reached storage, adds `credit` (words gained or lost
+   * since the last save, as worked out by CreditTracker) to today's tally, never taking it below zero.
+   * If the save fails, the credit waits for the next one that works.
    */
   saveContent(id: string, content: JSONContent, wordCount: number, credit: number) {
     const doc = state.docs[id];
     if (!doc) return;
-    const today = (readDaily() ?? state.daily)[todayKey()] ?? 0;
-    const applied = credit < 0 ? Math.max(credit, -Math.max(0, today)) : credit;
-    const daily = addToToday(applied);
-    putDoc({ ...doc, content, wordCount, updatedAt: Date.now() }, { daily, docLog: logWords(doc, applied) });
+    setOwed(id, (creditOwed.get(id) ?? 0) + credit);
+    putDoc({ ...doc, content, wordCount, updatedAt: Date.now() });
+    // In the browser the text is stored by now. On the desktop it's the file save that settles it.
+    if (!doc.filePath && getSaveState(id) === 'saved') settleCredit(id);
     if (state.settings.lastEditedId !== id) updateSettings({ lastEditedId: id });
   },
 
