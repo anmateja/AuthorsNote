@@ -12,7 +12,7 @@ const APP = process.argv[2] ?? process.cwd();
 const require = createRequire(path.join(APP, 'package.json'));
 const electronBin = require('electron');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-safety-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-safety-'));
 const profile = path.join(root, 'profile');
 const documents = path.join(root, 'Documents');
 fs.mkdirSync(documents, { recursive: true });
@@ -61,7 +61,7 @@ try {
   await page.locator('.title-input').blur();
   await page.click('.ProseMirror');
   await page.keyboard.type('the words that matter');
-  const file = path.join(documents, 'AuthorsNote', 'Chapter.nwd');
+  const file = path.join(documents, 'AuthorsNote', 'Chapter.an');
   for (let i = 0; i < 50 && !(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('that matter')); i++) await wait(100);
   check('the document saves normally at first', fs.readFileSync(file, 'utf8').includes('that matter'));
 

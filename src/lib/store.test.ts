@@ -180,16 +180,16 @@ describe('settings', () => {
     });
 
     it('damaged ones in storage are dropped, and the rest kept', async () => {
-      localStorage.setItem('nanowriter:settings', JSON.stringify({ customFormats: [format, { id: 'bad' }, 'junk'] }));
+      localStorage.setItem('authorsnote:settings', JSON.stringify({ customFormats: [format, { id: 'bad' }, 'junk'] }));
       await startApp();
       expect(store.getState().settings.customFormats).toEqual([format]);
-      localStorage.setItem('nanowriter:settings', JSON.stringify({ customFormats: 'not a list' }));
+      localStorage.setItem('authorsnote:settings', JSON.stringify({ customFormats: 'not a list' }));
       await startApp();
       expect(store.getState().settings.customFormats).toEqual([]);
     });
 
     it('settings saved before custom formats existed still load', async () => {
-      localStorage.setItem('nanowriter:settings', JSON.stringify({ weekStartsOn: 1, theme: null }));
+      localStorage.setItem('authorsnote:settings', JSON.stringify({ weekStartsOn: 1, theme: null }));
       await startApp();
       expect(store.getState().settings).toMatchObject({ weekStartsOn: 1, customFormats: [] });
     });
@@ -203,7 +203,7 @@ describe('settings', () => {
     store.actions.setTypewriterMode(false);
     await startApp();
     expect(store.getState().settings.typewriterMode).toBe(false);
-    localStorage.setItem('nanowriter:settings', JSON.stringify({ typewriterMode: 'yes' }));
+    localStorage.setItem('authorsnote:settings', JSON.stringify({ typewriterMode: 'yes' }));
     await startApp();
     expect(store.getState().settings.typewriterMode).toBe(false); // only a real true counts
   });
@@ -217,7 +217,7 @@ describe('settings', () => {
     expect(store.getState().settings.sprintMinutes).toBe(1);
     store.actions.setSprintMinutes(9999);
     expect(store.getState().settings.sprintMinutes).toBe(180);
-    localStorage.setItem('nanowriter:settings', JSON.stringify({ sprintMinutes: 'long' }));
+    localStorage.setItem('authorsnote:settings', JSON.stringify({ sprintMinutes: 'long' }));
     await startApp();
     expect(store.getState().settings.sprintMinutes).toBe(15);
   });
@@ -227,7 +227,7 @@ describe('settings', () => {
     store.actions.setSplitSide('left');
     await startApp();
     expect(store.getState().settings.splitSide).toBe('left');
-    localStorage.setItem('nanowriter:settings', JSON.stringify({ splitSide: 'middle' }));
+    localStorage.setItem('authorsnote:settings', JSON.stringify({ splitSide: 'middle' }));
     await startApp();
     expect(store.getState().settings.splitSide).toBe('right');
   });
@@ -241,7 +241,7 @@ describe('settings', () => {
     expect(store.getState().settings.splitRatio).toBe(0.2);
     store.actions.setSplitRatio(5);
     expect(store.getState().settings.splitRatio).toBe(0.8);
-    localStorage.setItem('nanowriter:settings', JSON.stringify({ splitRatio: 'wide' }));
+    localStorage.setItem('authorsnote:settings', JSON.stringify({ splitRatio: 'wide' }));
     await startApp();
     expect(store.getState().settings.splitRatio).toBe(0.5);
   });

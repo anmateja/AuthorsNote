@@ -33,8 +33,8 @@ steps on the to-do list first.
    3. Repository access: **Only select repositories** → `AuthorsNote`.
    4. Permissions → Repository permissions → **Contents: Read and write**.
    5. Click **Generate token** and copy it now; GitHub won't show it again.
-2. **Save it for the release script.** In the `nano-writer` folder (the project folder on your
-   computer, which still has its old name):
+2. **Save it for the release script.** In the project folder on your
+   computer:
    ```bash
    copy .env.release.example .env.release
    ```
@@ -72,11 +72,11 @@ is renaming "Trusted Signing" to "Artifact Signing", so some screens may show ei
 3. **Create a signing account.** Search the portal for **Artifact Signing** (or **Trusted Signing**)
    → **Create**.
    - Resource group: **Create new** → `authorsnote-signing`
-   - Account name: e.g. `authorsnotesigning` (→ `NW_SIGN_ACCOUNT`)
+   - Account name: e.g. `authorsnotesigning` (→ `AN_SIGN_ACCOUNT`)
    - Region: one near you, e.g. East US
    - Pricing tier: **Basic**
    - Create it. When it's done, open it; on its **Overview** page copy the **Account URI**
-     (for example `https://eus.codesigning.azure.net/`) (→ `NW_SIGN_ENDPOINT`).
+     (for example `https://eus.codesigning.azure.net/`) (→ `AN_SIGN_ENDPOINT`).
 4. **Let yourself request identity validation.** In the signing account: **Access control (IAM)** →
    **Add → Add role assignment** → role **Artifact Signing Identity Verifier** (or "Trusted Signing
    Identity Verifier") → assign it to **your own user** → **Review + assign**.
@@ -85,9 +85,9 @@ is renaming "Trusted Signing" to "Artifact Signing", so some screens may show ei
    and follow the emailed link to verify with your ID and a selfie. This can take hours or days.
    Wait until the status says **Completed**.
 6. **Create a certificate profile.** In the signing account: **Certificate profiles** → **Create** →
-   **Public Trust**. Name it e.g. `authorsnote` (→ `NW_SIGN_PROFILE`) and pick your completed identity
+   **Public Trust**. Name it e.g. `authorsnote` (→ `AN_SIGN_PROFILE`) and pick your completed identity
    validation. Note the subject name it shows (your legal name, e.g. `CN=Jane Doe…`); put just
-   the name part in `NW_SIGN_PUBLISHER`, exactly as shown.
+   the name part in `AN_SIGN_PUBLISHER`, exactly as shown.
 7. **Create a login for the build.** The release script signs as an "app registration", not as you.
    1. Portal → **Microsoft Entra ID** → **App registrations** → **New registration**.
       Name `authorsnote-signing`, "Accounts in this organizational directory only", **Register**.
@@ -168,7 +168,7 @@ You can rehearse an update on your own computer:
    ```
 5. Run the app with updates switched on for development:
    ```bash
-   set NANOWRITER_DEV_UPDATES=1&& npm run desktop:start
+   set AUTHORSNOTE_DEV_UPDATES=1&& npm run desktop:start
    ```
    After about 10 seconds the "ready to install" banner appears. Don't click **Restart now**
    unless you want the test version installed.

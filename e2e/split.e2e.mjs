@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 const APP = process.argv[2] ?? process.cwd();
 const SHOTS = process.argv[3];
 const electronBin = createRequire(path.join(APP, 'package.json'))('electron');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-split-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-split-'));
 const docs = path.join(root, 'Documents');
 const results = [];
 const check = (name, ok, detail = '') =>
@@ -28,7 +28,7 @@ async function launch() {
 }
 
 const fileText = (name) => {
-  const file = fs.readdirSync(docs, { recursive: true }).find((f) => path.basename(f) === `${name}.nwd`);
+  const file = fs.readdirSync(docs, { recursive: true }).find((f) => path.basename(f) === `${name}.an`);
   return file ? fs.readFileSync(path.join(docs, file), 'utf8') : '';
 };
 

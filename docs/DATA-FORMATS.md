@@ -8,50 +8,63 @@ The app is written so that old data always opens and newer data is never damaged
 
 - **Older data opens.** Anything missing from a stored record gets a default when it's read.
 - **Newer data is refused, not overwritten.** A file or record with a format version this copy doesn't know is not opened, and never written over. The writer is told to update the app.
-- **Unreadable data is set aside, not replaced.** A document that can't be read shows an "unreadable" screen and its file is never written. Browser data that fails to parse is copied to a `nanowriter:corrupt:` key first.
+- **Unreadable data is set aside, not replaced.** A document that can't be read shows an "unreadable" screen and its file is never written. Browser data that fails to parse is copied to an `authorsnote:corrupt:` key first.
 
 ## Where things are
 
 | What | Browser app | Desktop app |
 | --- | --- | --- |
-| Document text | `nanowriter:doc:<id>` in localStorage | A `.nwd` file |
-| Document list entry | The same record | `nanowriter:doc:<id>` in localStorage, without the text |
-| Projects | `nanowriter:project:<id>` in localStorage | A folder with `project.json`, and its documents' `.nwd` files |
+| Document text | `authorsnote:doc:<id>` in localStorage | A `.an` file (`.nwd` if it was made before the rename) |
+| Document list entry | The same record | `authorsnote:doc:<id>` in localStorage, without the text |
+| Projects | `authorsnote:project:<id>` in localStorage | A folder with `project.json`, and its document files |
 | Word counts and settings | localStorage | localStorage |
-| Version history | IndexedDB | A `.history` folder beside each `.nwd` file |
+| Version history | IndexedDB | A `.history` folder beside each document file |
 | Project versions | IndexedDB | A `project.history` folder inside the project folder |
 | Unfinished compositions | IndexedDB | Inside the document's `.history` folder |
 
-On the desktop, localStorage lives in the app's data folder, `%APPDATA%\nano-writer`. That folder is named after the package, and `electron/main.mjs` pins it there so it doesn't move when the app's name changes.
+On the desktop, localStorage lives in the app's data folder, `%APPDATA%\AuthorsNote` (see "Names, and the old names that still open").
 
 All times are UTC milliseconds since 1970, like `Date.now()`.
 
-## Permanent names
+## Names, and the old names that still open
 
-These names appear in saved data on writers' machines, so they can never be renamed. Several still say `nanowriter` from before the app was called AuthorsNote. Use them as they are, and don't "tidy" them.
+The app used to be called NaNo Writer, and data saved then used its names. Everything new is written with AuthorsNote's names, and **everything saved under an old name is still read**, so no writer's work stops opening. Nothing old is rewritten behind the writer's back.
+
+| Old name | New name | What the app does with the old one |
+| --- | --- | --- |
+| `.nwd` files | `.an` | A `.nwd` document keeps its name and extension, including when it's renamed or moved. Only new documents are `.an`. Both open, show in project folders, and are accepted wherever a document path is. |
+| `"nanowriter"`, the `format` of a document file | `"authorsnote"` | Read. A file is written with the new name the next time it's saved. |
+| `"nanowriter-project"`, in `project.json` | `"authorsnote-project"` | Read. Written new when the project is saved. |
+| `"nanowriter-data"`, in an exported data file | `"authorsnote-data"` | Read. |
+| localStorage keys starting `nanowriter:` | `authorsnote:` | Moved at startup: each is copied, read back and checked, and only then is its old key removed (`moveLegacyKeys` in `src/lib/store/persistence.ts`). One that can't be moved stays where it is, and the writer is told. |
+| `%APPDATA%\nano-writer`, the desktop data folder | `%APPDATA%\AuthorsNote` | Moved to the new name at startup (`electron/userData.mjs`), and marked with a `.authorsnote-data-folder` file once it is the one in use. An unmarked AuthorsNote folder that is already there (Electron makes one) is set aside as `AuthorsNote.old-<time>`, never deleted. If the move can't be done (the old app is still running), the old folder is used as it is until a later start can move it. |
+| `Documents\NaNo Writer`, the default documents folder | `Documents\AuthorsNote` | An existing old folder keeps being used, as its documents are found by their saved paths. |
+
+The old names must stay readable for as long as writers may have old data. Removing a reader is a format change: see "Changing a format" below.
+
+Because the format names changed, an old copy of the app can't open a file saved by a new one ("This isn't an AuthorsNote document"). The format `version` didn't change.
+
+These names are in saved data and can't be renamed without the same care:
 
 | Name | Where it appears |
 | --- | --- |
-| `nanowriter` | `format` in a `.nwd` file |
-| `nanowriter-project` | `format` in `project.json` |
-| `nanowriter-data` | `format` in an exported data file (Export data) |
-| `.nwd` | The document file extension |
-| `nanowriter:` | The start of every localStorage key |
-| `nano-writer` | The package name, which names the data folder `%APPDATA%\nano-writer` |
+| `authorsnote` | `format` in a document file |
+| `authorsnote-project` | `format` in `project.json` |
+| `authorsnote-data` | `format` in an exported data file (Export data) |
+| `.an`, and `.nwd` for older documents | The document file extensions |
+| `authorsnote:` | The start of every localStorage key |
 | `authorsnote-versions` | The IndexedDB database |
 | `authorsnote-history` | `format` in a document's history index |
 | `authorsnote-project-history` | `format` in a project's history index |
 | `authorsnote-history-dump` | `format` in a history dump (see "Unused: the history dump") |
 | `authorsnote-doc:<id>` | The Web Lock that gives one browser tab a document |
-| `project.json`, `project.history`, `index.json`, `<name>.nwd.history` | File and folder names on disk |
+| `project.json`, `project.history`, `index.json`, `<name>.an.history` | File and folder names on disk (`<name>.nwd.history` for an older document) |
 
-Two other names start with `nanowriter:` but are never stored: `nanowriter:keepCredit` and `nanowriter:restore` are editor transaction labels (`src/lib/credit.ts`), and `nanowriter:chat-edit` is an in-page event (`src/lib/chat.ts`). They can be renamed freely.
-
-Things named after the old name that aren't stored can be renamed: the app name, the installer, the default documents folder (an existing `Documents\NaNo Writer` is still used if it's there) and the repository.
+`authorsnote:keepCredit`, `authorsnote:restore` and `authorsnote:chat-edit` are never stored: they're editor transaction labels (`src/lib/credit.ts`) and an in-page event (`src/lib/chat.ts`). They can be renamed freely. So can the app name, the installer and the repository.
 
 ## Document content
 
-The text of a document is a TipTap (ProseMirror) JSON tree: `{ "type": "doc", "content": [...] }`. It's the same tree in every place a document is kept: a `.nwd` file, a browser record, a version snapshot, a composition.
+The text of a document is a TipTap (ProseMirror) JSON tree: `{ "type": "doc", "content": [...] }`. It's the same tree in every place a document is kept: a document file, a browser record, a version snapshot, a composition.
 
 The node and mark types are those of `baseExtensions` in `src/lib/extensions.ts`: TipTap's StarterKit (paragraphs, headings, lists, quotes, code, links, bold and so on), tables, text colour, highlight, font family and size, text alignment, and AuthorsNote's own `chat` and `chatMessage` nodes for text message conversations.
 
@@ -59,13 +72,13 @@ Removing or renaming any of these types makes existing documents unreadable. The
 
 Word counts are never part of the text. `wordCount` beside it is only a cache, and the real count comes from the text (`src/lib/wordcount.ts`). Changing how words are counted changes writers' credited totals, so don't.
 
-## Desktop: the `.nwd` file
+## Desktop: the document file
 
-One document per file. Plain JSON, written by `serializeDoc` and read by `parseDoc` in `src/lib/desktop.ts`.
+One document per file, ending in `.an` (or `.nwd`, for documents made before the rename). Plain JSON, written by `serializeDoc` and read by `parseDoc` in `src/lib/desktop.ts`.
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `format` | `"nanowriter"` | Required. A file without it isn't a document. |
+| `format` | `"authorsnote"` | Required, and `"nanowriter"` from before the rename is read too. A file without it isn't a document. |
 | `version` | number | The format version, currently 1. A newer one is refused. |
 | `title` | string | Defaults to "Untitled document". |
 | `content` | document content | Required, and its top node must be `doc`. |
@@ -84,18 +97,18 @@ A project is a folder. `project.json` in it holds, pretty-printed:
 
 | Field | Type | Notes |
 | --- | --- | --- |
-| `format` | `"nanowriter-project"` | Required. |
+| `format` | `"authorsnote-project"` | Required, and `"nanowriter-project"` is read too. |
 | `version` | number | Currently 1. A newer one is refused. |
 | `id` | string | Required. Stays the same through renames and moves. |
 | `name`, `description` | string | |
 | `goals` | object | Word goal per month, keyed `"YYYY-MM"`. |
 | `createdAt` | number | |
 
-The folder's `.nwd` files are the project's documents. A folder with a `project.json` is a project, and nothing else is checked. `project.json` can be deleted to turn a project back into plain files.
+The folder's document files (`.an` and `.nwd`) are the project's documents. A folder with a `project.json` is a project, and nothing else is checked. `project.json` can be deleted to turn a project back into plain files.
 
 ## Desktop: history folders
 
-A document `Chapter 1.nwd` keeps its versions in `Chapter 1.nwd.history`, beside it. It moves and is copied with the document (`carryHistory`, `copyHistoryDir` in `electron/files.mjs`), and `historyId` in the `.nwd` file is what ties them together, so a leftover folder of the same name is never taken for this document's.
+A document `Chapter 1.an` keeps its versions in `Chapter 1.an.history`, beside it (`Chapter 1.nwd.history` for an older document, whose name doesn't change). It moves and is copied with the document (`carryHistory`, `copyHistoryDir` in `electron/files.mjs`), and `historyId` in the document file is what ties them together, so a leftover folder of the same name is never taken for this document's.
 
 | File | What it is |
 | --- | --- |
@@ -149,16 +162,16 @@ A project version (`ProjectVersion` in `src/lib/projectVersions.ts`) holds `id`,
 
 ## Browser: localStorage
 
-Every key starts with `nanowriter:`. All values are JSON.
+Every key starts with `authorsnote:`. (Before the rename it was `nanowriter:`; see above.) All values are JSON.
 
 | Key | Holds |
 | --- | --- |
-| `nanowriter:doc:<id>` | A document: `id`, `title`, `content`, `wordCount`, `createdAt`, `updatedAt`, and optionally `projectId`, `sceneMarker`, `historyId`. On the desktop `content` is left out, and `filePath` and `autoNamed` are added. |
-| `nanowriter:project:<id>` | A project: `id`, `name`, `description`, `goals`, `createdAt`, and on the desktop `dirPath`. |
-| `nanowriter:daily` | Net words credited per day: `{ "YYYY-MM-DD": number }`. |
-| `nanowriter:doclog` | Words credited per document per day: `{ <docId>: { projectId, days: { "YYYY-MM-DD": number } } }`. This is what project metrics add up. |
-| `nanowriter:settings` | The settings (below). |
-| `nanowriter:corrupt:<time>:<original key>` | Stored data that couldn't be read, moved aside so nothing overwrites it. |
+| `authorsnote:doc:<id>` | A document: `id`, `title`, `content`, `wordCount`, `createdAt`, `updatedAt`, and optionally `projectId`, `sceneMarker`, `historyId`. On the desktop `content` is left out, and `filePath` and `autoNamed` are added. |
+| `authorsnote:project:<id>` | A project: `id`, `name`, `description`, `goals`, `createdAt`, and on the desktop `dirPath`. |
+| `authorsnote:daily` | Net words credited per day: `{ "YYYY-MM-DD": number }`. |
+| `authorsnote:doclog` | Words credited per document per day: `{ <docId>: { projectId, days: { "YYYY-MM-DD": number } } }`. This is what project metrics add up. |
+| `authorsnote:settings` | The settings (below). |
+| `authorsnote:corrupt:<time>:<original key>` | Stored data that couldn't be read, moved aside so nothing overwrites it. |
 
 `status` and `unreadable` on a document are about the file on disk, so they're never stored.
 
@@ -191,9 +204,9 @@ Reading `work` repairs anything missing. Reading `sources` fails with a message 
 
 ## Exported data file
 
-Export data writes, and Import data reads, a metrics backup (`src/lib/metricsData.ts`): `{ "format": "nanowriter-data", "version": 1, "exportedAt": ISO date, "daily": { "YYYY-MM-DD": number }, "goals": { "YYYY-MM": number } }`. Days with no words are left out. Reading skips entries that aren't valid and counts them. This is the only format whose reader accepts a single version: anything other than `1` is refused.
+Export data writes, and Import data reads, a metrics backup (`src/lib/metricsData.ts`): `{ "format": "authorsnote-data", "version": 1, "exportedAt": ISO date, "daily": { "YYYY-MM-DD": number }, "goals": { "YYYY-MM": number } }`. Days with no words are left out. Reading skips entries that aren't valid and counts them. This is the only format whose reader accepts a single version: anything other than `1` is refused. A file whose format is the old `nanowriter-data` is read too.
 
-Documents aren't in it. They move as `.nwd` files, or as an export.
+Documents aren't in it. They move as document files, or as an export.
 
 ## Unused: the history dump
 

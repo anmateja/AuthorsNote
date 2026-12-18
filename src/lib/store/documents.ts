@@ -211,7 +211,7 @@ export const documentActions = {
     forgetDoc(id);
   },
 
-  /** Desktop: opens .nwd files, adding them to the list. Returns the opened documents' ids. */
+  /** Desktop: opens document files, adding them to the list. Returns the opened documents' ids. */
   async openPaths(paths: string[]): Promise<string[]> {
     const ids: string[] = [];
     for (const path of paths) {

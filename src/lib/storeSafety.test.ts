@@ -10,7 +10,7 @@ async function startApp() {
   store = await freshStore();
 }
 
-const setAside = () => Object.keys(localStorage).filter((key) => key.startsWith('nanowriter:corrupt:'));
+const setAside = () => Object.keys(localStorage).filter((key) => key.startsWith('authorsnote:corrupt:'));
 const today = () => store.getState().daily[todayKey()] ?? 0;
 
 beforeEach(startApp);
@@ -21,7 +21,7 @@ describe('stored data that cannot be read', () => {
     ['the wrong shape', '[1, 2, 3]'],
     ['a count that is not a number', '{"2026-11-01": "lots"}'],
   ])('keeps a copy of daily counts that are %s, instead of overwriting them', async (_name, raw) => {
-    localStorage.setItem('nanowriter:daily', raw);
+    localStorage.setItem('authorsnote:daily', raw);
     await startApp();
     const id = await store.actions.createDoc();
     store.actions.saveContent(id, paragraph('x'), 3, 3);
@@ -33,16 +33,16 @@ describe('stored data that cannot be read', () => {
 
   it('keeps a copy of a damaged document, and says so', async () => {
     const good = await store.actions.createDoc('Good');
-    localStorage.setItem('nanowriter:doc:bad', '{"id":"bad","title":"Bad","content":{"ty');
+    localStorage.setItem('authorsnote:doc:bad', '{"id":"bad","title":"Bad","content":{"ty');
     await startApp();
     expect(Object.keys(store.getState().docs)).toEqual([good]);
     expect(localStorage.getItem(setAside()[0])).toContain('"title":"Bad"');
-    expect(localStorage.getItem('nanowriter:doc:bad')).toBeNull();
+    expect(localStorage.getItem('authorsnote:doc:bad')).toBeNull();
     expect(store.getState().recoveredData).toEqual(['a document']);
   });
 
   it('treats a browser document with no content as damaged', async () => {
-    localStorage.setItem('nanowriter:doc:bad', JSON.stringify({ id: 'bad', title: 'Bad' }));
+    localStorage.setItem('authorsnote:doc:bad', JSON.stringify({ id: 'bad', title: 'Bad' }));
     await startApp();
     expect(store.getState().docs.bad).toBeUndefined();
     expect(setAside()).toHaveLength(1);
@@ -50,13 +50,13 @@ describe('stored data that cannot be read', () => {
 
   it('leaves it in place, and never overwrites it, if there is no room for a copy', async () => {
     const raw = '{"2026-11-01": 500';
-    localStorage.setItem('nanowriter:daily', raw);
-    const writes = failStorageWrites((key) => key.startsWith('nanowriter:corrupt:'));
+    localStorage.setItem('authorsnote:daily', raw);
+    const writes = failStorageWrites((key) => key.startsWith('authorsnote:corrupt:'));
     await startApp();
     const id = await store.actions.createDoc();
     store.actions.saveContent(id, paragraph('x'), 3, 3);
     writes.mockRestore();
-    expect(localStorage.getItem('nanowriter:daily')).toBe(raw);
+    expect(localStorage.getItem('authorsnote:daily')).toBe(raw);
     expect(store.getState().recoveredData).toEqual(['your daily word counts']);
   });
 
@@ -65,7 +65,7 @@ describe('stored data that cannot be read', () => {
     store.actions.saveContent(id, paragraph('x'), 3, 3);
     await startApp();
     expect(store.getState().recoveredData).toEqual([]);
-    localStorage.setItem('nanowriter:settings', 'nope');
+    localStorage.setItem('authorsnote:settings', 'nope');
     await startApp();
     expect(store.getState().recoveredData).toEqual(['your settings']);
     store.actions.dismissRecoveredData();
@@ -93,22 +93,22 @@ describe('whether a save reached storage (browser)', () => {
 
 describe('another tab of the app', () => {
   it('sees daily counts another tab has saved', async () => {
-    writeFromOtherTab('nanowriter:daily', JSON.stringify({ [todayKey()]: 100 }));
+    writeFromOtherTab('authorsnote:daily', JSON.stringify({ [todayKey()]: 100 }));
     expect(today()).toBe(100);
   });
 
   it("adds to the other tab's count, even if it hasn't heard about it yet", async () => {
     const id = await store.actions.createDoc();
     store.actions.saveContent(id, paragraph('x'), 3, 3);
-    localStorage.setItem('nanowriter:daily', JSON.stringify({ [todayKey()]: 100 }));
+    localStorage.setItem('authorsnote:daily', JSON.stringify({ [todayKey()]: 100 }));
     store.actions.saveContent(id, paragraph('x y'), 5, 2);
     expect(today()).toBe(102);
-    expect(JSON.parse(localStorage.getItem('nanowriter:daily')!)[todayKey()]).toBe(102);
+    expect(JSON.parse(localStorage.getItem('authorsnote:daily')!)[todayKey()]).toBe(102);
   });
 
   it("adds to the other tab's document log in the same way", async () => {
     const id = await store.actions.createDoc();
-    localStorage.setItem('nanowriter:doclog', JSON.stringify({ other: { projectId: null, days: { [todayKey()]: 40 } } }));
+    localStorage.setItem('authorsnote:doclog', JSON.stringify({ other: { projectId: null, days: { [todayKey()]: 40 } } }));
     store.actions.saveContent(id, paragraph('x'), 2, 2);
     expect(store.getState().docLog.other.days[todayKey()]).toBe(40);
     expect(store.getState().docLog[id].days[todayKey()]).toBe(2);
@@ -116,18 +116,18 @@ describe('another tab of the app', () => {
 
   it('sees a document another tab created, changed or deleted', async () => {
     const doc = { id: 'other', title: 'From the other tab', content: paragraph('hello'), wordCount: 1, createdAt: 1, updatedAt: 1 };
-    writeFromOtherTab('nanowriter:doc:other', JSON.stringify(doc));
+    writeFromOtherTab('authorsnote:doc:other', JSON.stringify(doc));
     expect(store.getState().docs.other).toMatchObject({ title: 'From the other tab', status: 'ready' });
-    writeFromOtherTab('nanowriter:doc:other', JSON.stringify({ ...doc, title: 'Renamed' }));
+    writeFromOtherTab('authorsnote:doc:other', JSON.stringify({ ...doc, title: 'Renamed' }));
     expect(store.getState().docs.other.title).toBe('Renamed');
-    writeFromOtherTab('nanowriter:doc:other', null);
+    writeFromOtherTab('authorsnote:doc:other', null);
     expect(store.getState().docs.other).toBeUndefined();
   });
 
   it('sees projects and settings another tab changed', async () => {
-    writeFromOtherTab('nanowriter:project:p', JSON.stringify({ id: 'p', name: 'Novel', description: '', goals: {}, createdAt: 1 }));
+    writeFromOtherTab('authorsnote:project:p', JSON.stringify({ id: 'p', name: 'Novel', description: '', goals: {}, createdAt: 1 }));
     expect(store.getState().projects.p.name).toBe('Novel');
-    writeFromOtherTab('nanowriter:settings', JSON.stringify({ theme: 'dark' }));
+    writeFromOtherTab('authorsnote:settings', JSON.stringify({ theme: 'dark' }));
     expect(store.getState().settings.theme).toBe('dark');
     expect(document.documentElement.dataset.theme).toBe('dark');
   });
@@ -141,9 +141,35 @@ describe('another tab of the app', () => {
 
   it('reads the latest copy of a document', async () => {
     const id = await store.actions.createDoc('Chapter', paragraph('old'));
-    const stored = JSON.parse(localStorage.getItem(`nanowriter:doc:${id}`)!);
-    localStorage.setItem(`nanowriter:doc:${id}`, JSON.stringify({ ...stored, content: paragraph('new') }));
+    const stored = JSON.parse(localStorage.getItem(`authorsnote:doc:${id}`)!);
+    localStorage.setItem(`authorsnote:doc:${id}`, JSON.stringify({ ...stored, content: paragraph('new') }));
     store.actions.refreshDoc(id);
     expect(JSON.stringify(store.getState().docs[id].content)).toContain('new');
+  });
+});
+
+describe('data stored before the app was renamed', () => {
+  const doc = (title: string) => JSON.stringify({ id: 'old1', title, content: paragraph('hello'), wordCount: 1, createdAt: 1, updatedAt: 2 });
+
+  it('is moved to the new names, and the old keys are removed', async () => {
+    localStorage.setItem('nanowriter:doc:old1', doc('Old one'));
+    localStorage.setItem('nanowriter:daily', '{"2026-11-01": 40}');
+    localStorage.setItem('nanowriter:settings', '{"weekStartsOn":1}');
+    await startApp();
+    expect(store.getState().docs.old1.title).toBe('Old one');
+    expect(store.getState().daily['2026-11-01']).toBe(40);
+    expect(store.getState().settings.weekStartsOn).toBe(1);
+    expect(Object.keys(localStorage).filter((key) => key.startsWith('nanowriter:'))).toEqual([]);
+    expect(localStorage.getItem('authorsnote:daily')).toBe('{"2026-11-01": 40}');
+    expect(store.getState().recoveredData).toEqual([]);
+  });
+
+  it('is left where it is, and the writer told, if the new name is already taken by something different', async () => {
+    localStorage.setItem('authorsnote:daily', '{"2026-11-01": 5}');
+    localStorage.setItem('nanowriter:daily', '{"2026-11-01": 40}');
+    await startApp();
+    expect(localStorage.getItem('nanowriter:daily')).toBe('{"2026-11-01": 40}');
+    expect(localStorage.getItem('authorsnote:daily')).toBe('{"2026-11-01": 5}');
+    expect(store.getState().recoveredData).toHaveLength(1);
   });
 });

@@ -64,7 +64,7 @@ describe('saving two new documents', () => {
     const [a, b] = await Promise.all([store.actions.createDoc(), store.actions.createDoc()]);
     const docs = store.getState().docs;
     expect(docs[a].filePath).not.toBe(docs[b].filePath);
-    expect(fs.readdirSync(dir).sort()).toEqual(['Untitled document (2).nwd', 'Untitled document.nwd']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['Untitled document (2).an', 'Untitled document.an']);
   });
 
   it("saving each keeps its own text, even with the same default name", async () => {
@@ -97,7 +97,7 @@ describe('saving two new documents', () => {
     store.actions.renameDoc(b, 'Chapter');
     await store.saveEverything();
     const docs = store.getState().docs;
-    expect(fs.readdirSync(dir).sort()).toEqual(['Chapter (2).nwd', 'Chapter.nwd']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['Chapter (2).an', 'Chapter.an']);
     expect(textIn(docs[a].filePath)).toContain('from a');
     expect(textIn(docs[b].filePath)).toContain('from b');
   });
@@ -107,8 +107,8 @@ describe('saving two new documents', () => {
     store.actions.renameDoc(a, 'New name');
     store.actions.saveContent(a, paragraph('after the rename'), 3, 3);
     await store.saveEverything();
-    expect(fs.readdirSync(dir)).toEqual(['New name.nwd']);
-    expect(textIn(path.join(dir, 'New name.nwd'))).toContain('after the rename');
+    expect(fs.readdirSync(dir)).toEqual(['New name.an']);
+    expect(textIn(path.join(dir, 'New name.an'))).toContain('after the rename');
   });
 });
 
@@ -137,7 +137,7 @@ describe('projects on disk', () => {
     const file = store.getState().docs[id].filePath;
     expect(path.dirname(file)).toBe(path.join(dir, 'Novel'));
     expect(textIn(file)).toContain('latest words');
-    expect(fs.existsSync(path.join(dir, 'Untitled document.nwd'))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'Untitled document.an'))).toBe(false);
   });
 
   it('renaming a project updates its documents, and saves go to the new folder', async () => {
@@ -147,7 +147,7 @@ describe('projects on disk', () => {
     store.actions.saveContent(id, paragraph('after the rename'), 3, 3);
     await store.saveEverything();
     expect(fs.existsSync(path.join(dir, 'Old'))).toBe(false);
-    expect(store.getState().docs[id].filePath).toBe(path.join(dir, 'New', 'Untitled document.nwd'));
+    expect(store.getState().docs[id].filePath).toBe(path.join(dir, 'New', 'Untitled document.an'));
     expect(textIn(store.getState().docs[id].filePath)).toContain('after the rename');
   });
 
@@ -155,7 +155,7 @@ describe('projects on disk', () => {
     const p = await store.actions.createProject('Novel', '');
     const id = await store.actions.createDoc(undefined, undefined, undefined, p);
     await store.actions.deleteProject(p, { keepDocs: true });
-    expect(store.getState().docs[id].filePath).toBe(path.join(dir, 'Untitled document.nwd'));
+    expect(store.getState().docs[id].filePath).toBe(path.join(dir, 'Untitled document.an'));
     expect(store.getState().docs[id].projectId).toBeNull();
     expect(fs.existsSync(path.join(dir, 'Novel'))).toBe(false);
   });
@@ -212,7 +212,7 @@ describe('version history', () => {
 
     store.actions.renameDoc(id, 'Renamed');
     await store.saveEverything();
-    expect(path.basename(pathOf(id))).toBe('Renamed.nwd');
+    expect(path.basename(pathOf(id))).toBe('Renamed.an');
     expect(await names(id)).toEqual(['Kept']);
 
     const projectId = await store.actions.createProject('Novel', '');
@@ -247,9 +247,9 @@ describe('version history', () => {
     const also = version(id, 'After a rename');
     await Promise.all([saving, also]);
     await store.saveEverything();
-    expect(path.basename(pathOf(id))).toBe('Renamed.nwd');
+    expect(path.basename(pathOf(id))).toBe('Renamed.an');
     expect((await names(id)).sort()).toEqual(['After a rename', 'During a rename']);
-    expect(fs.readdirSync(dir).sort()).toEqual(['Renamed.nwd', 'Renamed.nwd.history']);
+    expect(fs.readdirSync(dir).sort()).toEqual(['Renamed.an', 'Renamed.an.history']);
   });
 
   it('is finished before the window may close', async () => {
@@ -373,11 +373,11 @@ describe('project versions on real files', () => {
       fs.rmSync(`${p}.history`, { recursive: true, force: true });
     };
     await store.actions.deleteDoc(docId);
-    expect(fs.existsSync(path.join(folder, 'Chapter.nwd'))).toBe(false);
+    expect(fs.existsSync(path.join(folder, 'Chapter.an'))).toBe(false);
     expect(fs.existsSync(path.join(folder, PROJECT_HISTORY_DIR, `${version.entries[0].versionId}.json.gz`))).toBe(true);
     await store.actions.restoreProjectVersion(projectId, version.id, version.entries.map((e) => e.historyId));
     await store.saveEverything();
-    const file = path.join(folder, 'Chapter.nwd');
+    const file = path.join(folder, 'Chapter.an');
     expect(textIn(file)).toContain('the old words');
     expect(onDisk(file).historyId).toBe(version.entries[0].historyId);
   });
@@ -494,8 +494,8 @@ describe('a file this copy of the app cannot read', () => {
   });
 
   it("isn't added to the list when it's opened", async () => {
-    const file = path.join(dir, 'Future.nwd');
-    fs.writeFileSync(file, JSON.stringify({ format: 'nanowriter', version: 2, title: 'Future', content: paragraph('x') }));
+    const file = path.join(dir, 'Future.an');
+    fs.writeFileSync(file, JSON.stringify({ format: 'authorsnote', version: 2, title: 'Future', content: paragraph('x') }));
     await expect(store.actions.openPaths([file])).rejects.toThrow(/newer/);
     expect(Object.values(store.getState().docs).some((d) => d.title === 'Future')).toBe(false);
   });
@@ -503,7 +503,7 @@ describe('a file this copy of the app cannot read', () => {
   it("a project from a newer version isn't opened", async () => {
     const folder = path.join(dir, 'Future project');
     fs.mkdirSync(folder);
-    fs.writeFileSync(path.join(folder, 'project.json'), JSON.stringify({ format: 'nanowriter-project', version: 2, id: 'p', name: 'Future' }));
+    fs.writeFileSync(path.join(folder, 'project.json'), JSON.stringify({ format: 'authorsnote-project', version: 2, id: 'p', name: 'Future' }));
     window.desktop.pickFolder = async () => folder;
     await expect(store.actions.openProjectFolder()).rejects.toThrow(/newer/);
     expect(store.getState().projects.p).toBeUndefined();
@@ -596,7 +596,7 @@ describe('the spelling dictionary', () => {
   });
 
   it('ignores a saved language it has no dictionary for', async () => {
-    localStorage.setItem('nanowriter:settings', JSON.stringify({ spellLanguage: 'tlh-KX' }));
+    localStorage.setItem('authorsnote:settings', JSON.stringify({ spellLanguage: 'tlh-KX' }));
     store = await freshStore();
     expect(store.getState().settings.spellLanguage).toBeNull();
   });

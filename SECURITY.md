@@ -3,7 +3,7 @@
 ## Reporting a problem
 
 If you find a security problem in AuthorsNote, such as a way to read or change files outside the
-documents folder, run code through a crafted `.nwd` file, or tamper with updates, please report it
+documents folder, run code through a crafted `.an` file, or tamper with updates, please report it
 privately rather than in a public issue.
 
 Use GitHub's private reporting: on the repository page, open the **Security** tab and click

@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 const APP = process.argv[2] ?? process.cwd();
 const SHOTS = process.argv[3];
 const electronBin = createRequire(path.join(APP, 'package.json'))('electron');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-project-versions-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-project-versions-'));
 const docs = path.join(root, 'Documents');
 const results = [];
 const check = (name, ok, detail = '') =>
@@ -34,7 +34,7 @@ try {
   ({ app, page } = await launch());
   const shot = async (name) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); };
   const project = path.join(docs, 'AuthorsNote', 'Novel');
-  const fileOf = (title) => path.join(project, `${title}.nwd`);
+  const fileOf = (title) => path.join(project, `${title}.an`);
   const textIn = (title) => JSON.stringify(JSON.parse(fs.readFileSync(fileOf(title), 'utf8')).content);
   const records = () => path.join(project, 'project.history');
   const home = () => page.locator('.topbar').getByRole('link', { name: 'Home' }).click();
@@ -168,7 +168,7 @@ try {
   await page.waitForSelector('.stat');
   await wait(1000);
   check('the project folder is gone once dissolved', !fs.existsSync(project), fs.existsSync(project) ? fs.readdirSync(project).join(', ') : '');
-  check('the documents kept their versions', fs.existsSync(path.join(docs, 'AuthorsNote', 'Opening.nwd.history', 'index.json')));
+  check('the documents kept their versions', fs.existsSync(path.join(docs, 'AuthorsNote', 'Opening.an.history', 'index.json')));
 } catch (e) {
   check('the run finished', false, e.message);
 } finally {

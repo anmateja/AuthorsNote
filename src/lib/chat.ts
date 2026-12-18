@@ -59,7 +59,7 @@ function chatSpec(attrs: Record<string, unknown>): DOMOutputSpec {
 }
 
 /** Fired on the editor when a chat's sender, time or title is clicked; `detail` is the chat's position. */
-export const CHAT_EDIT_EVENT = 'nanowriter:chat-edit';
+export const CHAT_EDIT_EVENT = 'authorsnote:chat-edit';
 
 /** In the editor the labels can't be typed into: clicking one opens the chat form instead. */
 function labelledView(spec: DOMOutputSpec, chatPos: () => number | undefined) {

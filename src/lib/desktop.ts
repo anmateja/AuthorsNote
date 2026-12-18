@@ -103,16 +103,20 @@ declare global {
 export const desktop: DesktopApi | undefined = typeof window !== 'undefined' ? window.desktop : undefined;
 export const isDesktop = !!desktop;
 
-// ---------- .nwd document files ----------
+// ---------- .an document files ----------
 
 /** The newest formats this copy of the app understands. It won't open, or write over, anything newer. */
 const DOC_VERSION = 1;
 const PROJECT_VERSION = 1;
 const isNewer = (version: unknown, supported: number) => typeof version === 'number' && version > supported;
 
-/** What's stored in a .nwd file: plain JSON, so it's easy to inspect or back up. */
+/** The `format` of a document file, and of project and data files. The names these had before the rename are still read. */
+const DOC_FORMAT = 'authorsnote';
+const LEGACY_DOC_FORMAT = 'nanowriter';
+
+/** What's stored in a document file (.an, or .nwd from before the rename): plain JSON, so it's easy to inspect or back up. */
 interface DocFile {
-  format: 'nanowriter';
+  format: typeof DOC_FORMAT;
   version: typeof DOC_VERSION;
   title: string;
   content: JSONContent;
@@ -129,7 +133,7 @@ export function serializeDoc(doc: {
   title: string; content: JSONContent; wordCount: number; createdAt: number; updatedAt: number; historyId?: string; sceneMarker?: string;
 }): string {
   const file: DocFile = {
-    format: 'nanowriter',
+    format: DOC_FORMAT,
     version: DOC_VERSION,
     title: doc.title,
     content: doc.content,
@@ -143,8 +147,8 @@ export function serializeDoc(doc: {
 }
 
 export function parseDoc(text: string): Omit<DocFile, 'format' | 'version'> {
-  const data = JSON.parse(text) as Partial<DocFile>;
-  if (data.format !== 'nanowriter' || !data.content || data.content.type !== 'doc') {
+  const data = JSON.parse(text) as Partial<Omit<DocFile, 'format'>> & { format?: string };
+  if ((data.format !== DOC_FORMAT && data.format !== LEGACY_DOC_FORMAT) || !data.content || data.content.type !== 'doc') {
     throw new Error("This isn't an AuthorsNote document.");
   }
   if (isNewer(data.version, DOC_VERSION)) {
@@ -161,9 +165,9 @@ export function parseDoc(text: string): Omit<DocFile, 'format' | 'version'> {
   };
 }
 
-/** "C:\Users\me\Documents\AuthorsNote\Chapter 1.nwd" → "Chapter 1.nwd" */
+/** "C:\Users\me\Documents\AuthorsNote\Chapter 1.an" → "Chapter 1.an" */
 export const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
-/** "C:\Users\me\Documents\AuthorsNote\Chapter 1.nwd" → "C:\Users\me\Documents\AuthorsNote" */
+/** "C:\Users\me\Documents\AuthorsNote\Chapter 1.an" → "C:\Users\me\Documents\AuthorsNote" */
 export const dirName = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
 
 // ---------- project.json ----------
@@ -179,12 +183,12 @@ export interface ProjectFile {
 
 export function serializeProject(p: ProjectFile): string {
   const { id, name, description, goals, createdAt } = p;
-  return JSON.stringify({ format: 'nanowriter-project', version: PROJECT_VERSION, id, name, description, goals, createdAt }, null, 2);
+  return JSON.stringify({ format: 'authorsnote-project', version: PROJECT_VERSION, id, name, description, goals, createdAt }, null, 2);
 }
 
 export function parseProject(text: string): ProjectFile {
   const data = JSON.parse(text) as Partial<ProjectFile> & { format?: string; version?: unknown };
-  if (data.format !== 'nanowriter-project' || !data.id) throw new Error("This isn't an AuthorsNote project.");
+  if ((data.format !== 'authorsnote-project' && data.format !== 'nanowriter-project') || !data.id) throw new Error("This isn't an AuthorsNote project.");
   if (isNewer(data.version, PROJECT_VERSION)) {
     throw new Error('This project was saved by a newer copy of AuthorsNote. Update the app to open it.');
   }

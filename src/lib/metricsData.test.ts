@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { metricsFileName, parseMetrics, planMerge, serializeMetrics } from './metricsData';
 
-const file = (data: object) => JSON.stringify({ format: 'nanowriter-data', version: 1, daily: {}, goals: {}, ...data });
+const file = (data: object) => JSON.stringify({ format: 'authorsnote-data', version: 1, daily: {}, goals: {}, ...data });
 
 describe('serializeMetrics / parseMetrics', () => {
   it('round-trips, leaving out empty days', () => {
@@ -12,9 +12,15 @@ describe('serializeMetrics / parseMetrics', () => {
   it.each([
     ['not json at all', "isn't valid JSON"],
     ['{"format":"something-else"}', "isn't an AuthorsNote data file"],
-    ['{"format":"nanowriter-data","version":2}', 'newer version'],
+    ['{"format":"authorsnote-data","version":2}', 'newer version'],
   ])('rejects %s', (text, message) => {
     expect(() => parseMetrics(text)).toThrow(message);
+  });
+
+  it('reads a file from before the rename', () => {
+    const old = JSON.stringify({ format: 'nanowriter-data', version: 1, daily: { '2026-11-01': 4 }, goals: {} });
+    expect(parseMetrics(old).daily).toEqual({ '2026-11-01': 4 });
+    expect(JSON.parse(serializeMetrics({ daily: {}, goals: {} })).format).toBe('authorsnote-data');
   });
 
   it('skips invalid entries and counts them', () => {

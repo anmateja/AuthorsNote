@@ -27,7 +27,7 @@ const fail = (msg) => {
 
 // ---------- check settings ----------
 const required = ['GH_TOKEN'];
-const signingVars = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'NW_SIGN_ENDPOINT', 'NW_SIGN_ACCOUNT', 'NW_SIGN_PROFILE', 'NW_SIGN_PUBLISHER'];
+const signingVars = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'AN_SIGN_ENDPOINT', 'AN_SIGN_ACCOUNT', 'AN_SIGN_PROFILE', 'AN_SIGN_PUBLISHER'];
 const missing = [...required, ...(unsigned ? [] : signingVars)].filter((k) => !process.env[k]);
 if (missing.length) {
   fail(`Missing in .env.release: ${missing.join(', ')}\n  Copy .env.release.example to .env.release and fill it in.` +
@@ -51,8 +51,8 @@ const run = (cmd) => {
 run('npm run desktop:build');
 run('npx electron-builder --config electron-builder.config.cjs --win --publish always');
 
-const owner = process.env.NW_RELEASE_OWNER || 'anmateja';
-const repo = process.env.NW_RELEASE_REPO || 'AuthorsNote';
+const owner = process.env.AN_RELEASE_OWNER || 'anmateja';
+const repo = process.env.AN_RELEASE_REPO || 'AuthorsNote';
 console.log(`
 ✔ Uploaded AuthorsNote ${version} as a DRAFT release.
 

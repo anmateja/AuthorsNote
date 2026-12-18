@@ -13,7 +13,9 @@ import {
 } from './state';
 
 // These names are stored on writers' machines, so they stay as they are.
-const PREFIX = 'nanowriter:';
+const PREFIX = 'authorsnote:';
+/** What every key started with before the app was renamed. See moveLegacyKeys. */
+const LEGACY_PREFIX = 'nanowriter:';
 export const DOC_PREFIX = `${PREFIX}doc:`;
 export const PROJECT_PREFIX = `${PREFIX}project:`;
 export const DOC_LOG_KEY = `${PREFIX}doclog`;
@@ -111,8 +113,36 @@ export function readProjectEntry(key: string): Project | null {
   return project && { ...project, status: project.dirPath ? 'loading' : 'ready' };
 }
 
+/**
+ * Moves what an older copy of the app stored, under the name it had then, to the new name. Each is
+ * copied and read back before its old key is removed, so nothing is ever only half moved. One that
+ * can't be (the storage is full, or the new key is already there) stays where it is, and the writer
+ * is told, since the app only reads the new names.
+ */
+export function moveLegacyKeys() {
+  let keys: string[];
+  try {
+    keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).filter((k): k is string => !!k?.startsWith(LEGACY_PREFIX));
+  } catch {
+    return; // Storage unavailable (private mode etc.).
+  }
+  for (const key of keys) {
+    const next = PREFIX + key.slice(LEGACY_PREFIX.length);
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw === null) continue;
+      if (localStorage.getItem(next) === null) localStorage.setItem(next, raw);
+      if (localStorage.getItem(next) !== raw) throw new Error('already there');
+      localStorage.removeItem(key);
+    } catch {
+      setAsideData.add('something saved before AuthorsNote was renamed. It is still in your browser under its old name, but the app can\'t see it');
+    }
+  }
+}
+
 /** Everything in storage, as the app's state. */
 export function load(): AppState {
+  moveLegacyKeys();
   const docs: Record<string, WritingDoc> = {};
   const projects: Record<string, Project> = {};
   try {

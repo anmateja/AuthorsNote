@@ -8,7 +8,7 @@
     <script>
       // Apply the saved light/dark choice before anything is drawn (no flash of the wrong theme).
       try {
-        var theme = JSON.parse(localStorage.getItem('nanowriter:settings') || '{}').theme;
+        var theme = JSON.parse(localStorage.getItem('authorsnote:settings') || localStorage.getItem('nanowriter:settings') || '{}').theme;
         if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
       } catch (e) {}
     </script>

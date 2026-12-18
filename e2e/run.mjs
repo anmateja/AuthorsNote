@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const suites = readdirSync(here).filter((f) => f.endsWith('.e2e.mjs')).sort();
-const env = process.argv.includes('--hidden') ? { ...process.env, NW_E2E_HIDDEN: '1' } : process.env;
+const env = process.argv.includes('--hidden') ? { ...process.env, AN_E2E_HIDDEN: '1' } : process.env;
 let passed = 0;
 let failed = 0;
 

@@ -10,7 +10,7 @@ const APP = process.argv[2] ?? process.cwd();
 const require = createRequire(path.join(APP, 'package.json'));
 const electronBin = require('electron');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-e2e-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-e2e-'));
 const profile = path.join(root, 'profile');
 const documents = path.join(root, 'Documents');
 const otherDir = path.join(root, 'Novels');
@@ -53,7 +53,7 @@ try {
   await page.getByText('New document', { exact: true }).click();
   await page.waitForSelector('.ProseMirror');
   const defaultDir = path.join(documents, 'AuthorsNote');
-  const untitled = path.join(defaultDir, 'Untitled document.nwd');
+  const untitled = path.join(defaultDir, 'Untitled document.an');
   check('new document saved in default folder', fs.existsSync(untitled), untitled);
 
   // Type → saved to file, counted for today
@@ -63,18 +63,18 @@ try {
   const saved = readJson(untitled);
   check('typing is saved to the file', textOf(saved).includes('old house') && saved.wordCount === 10, `wordCount ${saved.wordCount}`);
   check('status bar counts today', (await page.locator('.status-bar').innerText()).includes('10 written today'));
-  check('header names the file', (await page.locator('.save-state').innerText()).includes('Untitled document.nwd'));
+  check('header names the file', (await page.locator('.save-state').innerText()).includes('Untitled document.an'));
 
   // Rename title → file renamed
   await page.locator('.title-input').fill('My Novel');
   await page.locator('.title-input').press('Enter');
   await wait(800);
-  const novel = path.join(defaultDir, 'My Novel.nwd');
+  const novel = path.join(defaultDir, 'My Novel.an');
   check('renaming the title renames the file', fs.existsSync(novel) && !fs.existsSync(untitled));
   check('renamed file keeps the text', textOf(readJson(novel)).includes('old house') && readJson(novel).title === 'My Novel');
 
   // Save As → new location becomes the document's file
-  const saveAsPath = path.join(otherDir, 'Draft 2.nwd');
+  const saveAsPath = path.join(otherDir, 'Draft 2.an');
   await nextDialog(app, { save: saveAsPath });
   await page.getByRole('button', { name: 'Save as…' }).click();
   await wait(800);
@@ -104,24 +104,24 @@ try {
   check('settings shows the chosen folder', true);
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await page.waitForSelector('.ProseMirror');
-  check('new document uses the chosen folder', fs.existsSync(path.join(otherDir, 'Untitled document.nwd')));
+  check('new document uses the chosen folder', fs.existsSync(path.join(otherDir, 'Untitled document.an')));
 
-  // Open an existing .nwd that isn't in the list yet
-  const outside = path.join(root, 'Outside.nwd');
+  // Open an existing .an that isn't in the list yet
+  const outside = path.join(root, 'Outside.an');
   fs.writeFileSync(outside, JSON.stringify({
-    format: 'nanowriter', version: 1, title: 'Outside', wordCount: 3, createdAt: 1, updatedAt: 1,
+    format: 'authorsnote', version: 1, title: 'Outside', wordCount: 3, createdAt: 1, updatedAt: 1,
     content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Found in Explorer' }] }] },
   }));
   await nextDialog(app, { open: [outside] });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu', 'open'));
   await page.waitForFunction(() => document.querySelector('.ProseMirror')?.textContent?.includes('Found in Explorer'));
   const todayAfterOpen = await page.locator('.status-bar').innerText();
-  check('File › Open opens a .nwd without crediting words', /(^|\D)12 written today/.test(todayAfterOpen), todayAfterOpen.replace(/\n/g, ' | '));
+  check('File › Open opens a .an without crediting words', /(^|\D)12 written today/.test(todayAfterOpen), todayAfterOpen.replace(/\n/g, ' | '));
 
   await app.close();
 
   // ---------- second run: remembers where documents are ----------
-  fs.rmSync(path.join(otherDir, 'Untitled document.nwd')); // simulate a file deleted in Explorer
+  fs.rmSync(path.join(otherDir, 'Untitled document.an')); // simulate a file deleted in Explorer
   ({ app, page } = await launch());
   await page.waitForSelector('.doc-list');
   await wait(500);
@@ -136,7 +136,7 @@ try {
   // ---------- "Open with" / double-click: path on the command line ----------
   ({ app, page } = await launch([outside]));
   await page.waitForFunction(() => document.querySelector('.ProseMirror')?.textContent?.includes('Found in Explorer'), null, { timeout: 8000 });
-  check('a .nwd passed on the command line opens', true);
+  check('a .an passed on the command line opens', true);
   await app.close();
 } catch (e) {
   check('test run completed', false, e.stack?.split('\n').slice(0, 3).join(' / '));

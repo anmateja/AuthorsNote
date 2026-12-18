@@ -74,7 +74,7 @@ try {
   const row = page.locator('.doc-list li', { hasText: 'Untitled document' });
   await row.dragTo(page.locator('.project-card', { hasText: 'Moby' }));
   await wait(800);
-  check('dragging moves the file into the project folder', fs.existsSync(path.join(moby, 'Untitled document.nwd')) && !fs.existsSync(path.join(defaultDir, 'Untitled document.nwd')));
+  check('dragging moves the file into the project folder', fs.existsSync(path.join(moby, 'Untitled document.an')) && !fs.existsSync(path.join(defaultDir, 'Untitled document.an')));
   check('it leaves the loose list', (await page.locator('.doc-list').count()) === 0);
   check('the card shows it', (await page.locator('.project-card', { hasText: 'Moby' }).innerText()).includes('1 document'));
 
@@ -88,7 +88,7 @@ try {
   await page.locator('.title-input').press('Enter');
   await typeInEditor('Loomings were here');
   check('editor links back to the project', (await page.locator('.crumb').first().innerText()).includes('Moby'));
-  check('a document made in a project is in its folder', fs.existsSync(path.join(moby, 'Chapter Two.nwd')));
+  check('a document made in a project is in its folder', fs.existsSync(path.join(moby, 'Chapter Two.an')));
 
   // ---------- metrics per project ----------
   await newProject('Sonnets', 'Short ones');
@@ -126,11 +126,11 @@ try {
   await page.locator('.project-title').click();
   await wait(800);
   const mobyDick = path.join(defaultDir, 'Moby Dick');
-  check('renaming renames the folder', fs.existsSync(path.join(mobyDick, 'Chapter Two.nwd')) && !fs.existsSync(moby));
+  check('renaming renames the folder', fs.existsSync(path.join(mobyDick, 'Chapter Two.an')) && !fs.existsSync(moby));
   check('project.json has the new details', json(path.join(mobyDick, 'project.json')).name === 'Moby Dick' && json(path.join(mobyDick, 'project.json')).description === 'The whale, revised');
   await page.locator('.doc-list a', { hasText: 'Chapter Two' }).click();
   await typeInEditor(' More');
-  check('editing after a rename saves to the new path', fs.readFileSync(path.join(mobyDick, 'Chapter Two.nwd'), 'utf8').includes('More') && !fs.existsSync(moby));
+  check('editing after a rename saves to the new path', fs.readFileSync(path.join(mobyDick, 'Chapter Two.an'), 'utf8').includes('More') && !fs.existsSync(moby));
   await page.locator('.crumb').first().click();
   await page.waitForSelector('.project-title');
 
@@ -160,7 +160,7 @@ try {
   await page.getByRole('button', { name: 'Move Untitled document to a project' }).click();
   await page.getByRole('menuitem', { name: 'Out of this project' }).click();
   await wait(600);
-  check('Move menu takes a document out', fs.existsSync(path.join(defaultDir, 'Untitled document.nwd')) && !fs.existsSync(path.join(mobyDick, 'Untitled document.nwd')));
+  check('Move menu takes a document out', fs.existsSync(path.join(defaultDir, 'Untitled document.an')) && !fs.existsSync(path.join(mobyDick, 'Untitled document.an')));
   await wait(400);
   check('its words leave the project metrics', (await statValue('Today')) === '4', await statValue('Today'));
   await home();
@@ -168,8 +168,8 @@ try {
   await app.close();
 
   // ---------- restart ----------
-  fs.writeFileSync(path.join(sonnetsDir, 'Dropped in.nwd'), JSON.stringify({
-    format: 'nanowriter', version: 1, title: 'Dropped in', wordCount: 2, createdAt: 1, updatedAt: 1,
+  fs.writeFileSync(path.join(sonnetsDir, 'Dropped in.an'), JSON.stringify({
+    format: 'authorsnote', version: 1, title: 'Dropped in', wordCount: 2, createdAt: 1, updatedAt: 1,
     content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Added outside' }] }] },
   }));
   ({ app, page } = await launch());
@@ -180,7 +180,7 @@ try {
   await page.locator('.project-card', { hasText: 'Sonnets' }).click();
   await page.waitForSelector('.project-title');
   await wait(300);
-  check('a .nwd added to the folder appears in the project', (await page.locator('.doc-list').innerText()).includes('Dropped in'));
+  check('a .an added to the folder appears in the project', (await page.locator('.doc-list').innerText()).includes('Dropped in'));
   check('restart: project metrics are kept', (await statValue('Today')) === '4', await statValue('Today'));
 
   // ---------- folder moved outside the app ----------
@@ -206,13 +206,13 @@ try {
   await page.getByRole('button', { name: 'Delete project and documents' }).click();
   await page.waitForSelector('.stats');
   await wait(400);
-  check('Delete project and documents: folder goes to the Recycle Bin', !fs.existsSync(movedTo) && fs.existsSync(path.join(recycle, 'Moved Sonnets', 'Dropped in.nwd')));
+  check('Delete project and documents: folder goes to the Recycle Bin', !fs.existsSync(movedTo) && fs.existsSync(path.join(recycle, 'Moved Sonnets', 'Dropped in.an')));
   await page.locator('.project-card', { hasText: 'Moby Dick' }).click();
   await page.waitForSelector('.project-title');
   await page.getByRole('button', { name: 'Delete project, keep documents' }).click();
   await page.waitForSelector('.stats');
   await wait(500);
-  check('Delete project, keep documents: documents move out', fs.existsSync(path.join(defaultDir, 'Chapter Two.nwd')));
+  check('Delete project, keep documents: documents move out', fs.existsSync(path.join(defaultDir, 'Chapter Two.an')));
   check('…and the empty folder is gone', !fs.existsSync(mobyDick));
   check('…and they are listed', (await page.locator('.doc-list').innerText()).includes('Chapter Two'));
   check('overall daily count is untouched by all of this', (await statValue('Today')) === '14', await statValue('Today'));

@@ -12,7 +12,7 @@ import type { SpellLanguage } from '../desktop';
 /**
  * Where a document's content is:
  * - web app: in localStorage with everything else (status is always 'ready').
- * - desktop app: in its own .nwd file at `filePath`. localStorage keeps only the
+ * - desktop app: in its own file at `filePath`. localStorage keeps only the
  *   list entry, and the content is read from the file at startup ('loading'),
  *   or marked 'missing' if the file has gone.
  */
@@ -28,7 +28,7 @@ export interface WritingDoc {
   wordCount: number;
   createdAt: number;
   updatedAt: number;
-  /** Desktop only: the .nwd file holding this document. */
+  /** Desktop only: the file holding this document. */
   filePath?: string;
   /** Desktop only: the file name was chosen by the app, so it follows the title when renamed. */
   autoNamed?: boolean;
@@ -44,7 +44,7 @@ export interface WritingDoc {
   sceneMarker?: string;
   /**
    * Identifies its version history, and is added when the first version is saved.
-   * On the desktop it's also in the .nwd file and its history folder, so a folder
+   * On the desktop it's also in the file and its history folder, so a folder
    * left by some other document of the same name is never mistaken for this one's.
    */
   historyId?: string;
@@ -53,7 +53,7 @@ export interface WritingDoc {
 /**
  * A group of documents with its own name, description and goals.
  * On the desktop it's a folder (`dirPath`) holding project.json and the
- * project's .nwd files. In the browser it's a record in localStorage.
+ * project's document files. In the browser it's a record in localStorage.
  */
 export interface Project {
   id: string;

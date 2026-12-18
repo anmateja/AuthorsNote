@@ -7,7 +7,7 @@ import { desktop, dirName } from '../lib/desktop';
 import { fmtNum } from '../lib/dates';
 
 /** Marks a drag as carrying a document. Project cards accept only this. */
-export const DOC_DRAG_TYPE = 'application/x-nanowriter-doc';
+export const DOC_DRAG_TYPE = 'application/x-authorsnote-doc';
 
 export const timeAgo = (t: number) => {
   const mins = Math.round((Date.now() - t) / 60000);

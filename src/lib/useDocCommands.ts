@@ -17,7 +17,7 @@ export function useDocCommands() {
     actions.createDoc(undefined, undefined, undefined, projectId)
       .then((id) => navigate(`/write/${id}`), fail("Couldn't create the document"));
 
-  /** Desktop: pick .nwd files with the Windows Open dialog. */
+  /** Desktop: pick document files with the Windows Open dialog. */
   const openDocs = async () => {
     try {
       const paths = await desktop!.openDocDialog(getState().settings.lastDir);

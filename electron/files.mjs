@@ -6,7 +6,16 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export const DOC_EXT = 'nwd';
+/** The extension of new documents. */
+export const DOC_EXT = 'an';
+/** Documents made before the rename end in .nwd. They still open, and keep their name and extension. */
+export const LEGACY_DOC_EXT = 'nwd';
+export const DOC_EXTS = [DOC_EXT, LEGACY_DOC_EXT];
+
+/** Whether the path ends in a document extension, in any capitals. @param {string} p */
+export const hasDocExt = (p) => DOC_EXTS.includes(path.extname(p).slice(1).toLowerCase());
+/** The extension a document already has, so that renaming or moving it doesn't change it. @param {string} file */
+const extOf = (file) => path.extname(file).slice(1) || DOC_EXT;
 export const PROJECT_FILE = 'project.json';
 
 /** For menu labels. */
@@ -61,7 +70,7 @@ const pendingWrite = (file) => queues.get(file) ?? Promise.resolve();
 
 /** @param {unknown} p @returns {asserts p is string} */
 export function assertDocPath(p) {
-  if (typeof p !== 'string' || !path.isAbsolute(p) || path.extname(p).toLowerCase() !== `.${DOC_EXT}`) {
+  if (typeof p !== 'string' || !path.isAbsolute(p) || !hasDocExt(p)) {
     throw new Error(`Not an AuthorsNote document path: ${p}`);
   }
 }
@@ -75,7 +84,7 @@ export const cleanName = (name) =>
 /**
  * Choosing a free name and then creating it must happen as one step. A file
  * doesn't exist until its write finishes, so without this, two documents created
- * together would both see "Untitled document.nwd" as free and share one file,
+ * together would both see "Untitled document.an" as free and share one file,
  * each overwriting the other. Everything that claims a name runs through here,
  * one at a time.
  */
@@ -96,7 +105,7 @@ function claimingName(task) {
 /** @param {string} candidate @param {string} [except] */
 const isFree = (candidate, except) => candidate.toLowerCase() === except?.toLowerCase() || !existsSync(candidate);
 
-/** "Chapter 1.nwd", or "Chapter 1 (2).nwd" if that already exists. */
+/** "Chapter 1.an", or "Chapter 1 (2).an" if that already exists. */
 /** @param {string} dir @param {string} base @param {string} ext @param {string} [except] */
 function uniquePath(dir, base, ext, except) {
   for (let i = 1; ; i++) {
@@ -140,7 +149,7 @@ export function createDocFile(dir, title, data) {
 export function renameDocFile(file, title) {
   assertDocPath(file);
   return claimingName(async () => {
-    const target = uniquePath(path.dirname(file), cleanName(title), DOC_EXT, file);
+    const target = uniquePath(path.dirname(file), cleanName(title), extOf(file), file);
     if (target === file) return file;
     await pendingWrite(file);
     await renameWithRetry(file, target);
@@ -156,7 +165,7 @@ export function moveDocFile(file, destDir) {
   return claimingName(async () => {
     if (path.resolve(path.dirname(file)).toLowerCase() === path.resolve(destDir).toLowerCase()) return file;
     await fs.mkdir(destDir, { recursive: true });
-    const target = uniquePath(destDir, path.basename(file, path.extname(file)), DOC_EXT);
+    const target = uniquePath(destDir, path.basename(file, path.extname(file)), extOf(file));
     await pendingWrite(file);
     try {
       await renameWithRetry(file, target);
@@ -176,7 +185,7 @@ const INDEX_FILE = 'index.json';
 /** Version IDs become file names, so nothing else may reach the disk. Matches VERSION_ID in src/lib/versions.ts. */
 const VERSION_ID = /^[a-z0-9-]{1,64}$/;
 
-/** "Chapter 1.nwd" keeps its versions in "Chapter 1.nwd.history". */
+/** "Chapter 1.an" keeps its versions in "Chapter 1.an.history". */
 /** @param {string} file */
 export const historyDir = (file) => `${file}.history`;
 
@@ -276,7 +285,7 @@ export async function copyHistoryDir(from, to) {
 
 // ---------- project versions: a folder inside the project ----------
 
-/** Can't clash with a document's history, as those are named after files ending in .nwd. */
+/** Can't clash with a document's history, as those are named after files ending in .an or .nwd. */
 export const PROJECT_HISTORY_DIR = 'project.history';
 
 /** @param {string} dir */
@@ -323,7 +332,7 @@ export async function setAsideProjectHistory(dir) {
   if (existsSync(folder)) await renameWithRetry(folder, `${folder}.old-${randomUUID().slice(0, 8)}`);
 }
 
-// ---------- projects: a folder holding project.json and the project's .nwd files ----------
+// ---------- projects: a folder holding project.json and the project's document files ----------
 
 /** Creates a new project folder inside `parentDir`, without reusing an existing folder. */
 /** @param {string} parentDir @param {string} name @param {string} data */
@@ -335,14 +344,14 @@ export function createProjectDir(parentDir, name, data) {
   });
 }
 
-/** Reads a project folder: its project.json and the .nwd files in it. Null if it isn't one. */
+/** Reads a project folder: its project.json and the document files in it. Null if it isn't one. */
 /** @param {string} dir */
 export async function readProjectDir(dir) {
   if (typeof dir !== 'string' || !isProjectDir(dir)) return null;
   const entries = await fs.readdir(dir);
   return {
     data: await fs.readFile(path.join(dir, PROJECT_FILE), 'utf8'),
-    docs: entries.filter((f) => f.toLowerCase().endsWith(`.${DOC_EXT}`)).map((f) => path.join(dir, f)),
+    docs: entries.filter(hasDocExt).map((f) => path.join(dir, f)),
   };
 }
 

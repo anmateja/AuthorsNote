@@ -5,10 +5,10 @@ import { countWordsInNode } from './wordcount';
 import { isLargeDeletion } from './versions';
 
 /** Transaction meta flag: the words this transaction removes keep their daily credit. */
-export const KEEP_CREDIT_META = 'nanowriter:keepCredit';
+export const KEEP_CREDIT_META = 'authorsnote:keepCredit';
 
 /** Transaction meta flag: this replaces the document with a saved version. */
-export const RESTORE_META = 'nanowriter:restore';
+export const RESTORE_META = 'authorsnote:restore';
 
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
