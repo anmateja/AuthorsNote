@@ -28,8 +28,8 @@ export {
   type AppState, type DocLog, type DocStatus, type Project, type SaveState, type Settings, type SplitSide, type Theme, type WritingDoc,
 } from './state';
 export { getSaveState, registerFlusher, saveEverything, useSaveState } from './fileQueue';
-export { resolveSaveDir } from './documents';
 export { canDismiss as canDismissProblem } from './problems';
+export { owedCredit, resolveSaveDir } from './documents';
 export { projectDaily, projectGoalFor } from './projects';
 export { goalFor } from './settings';
 

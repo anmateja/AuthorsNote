@@ -19,6 +19,13 @@ const saveQueued = new Set<string>();
 const saveStates = new Map<string, Exclude<SaveState, 'saved'>>();
 const saveListeners = new Set<() => void>();
 
+const savedListeners = new Set<(id: string) => void>();
+
+/** Calls `listener` with a document's id each time all its text, as the store was given it, has reached its storage. */
+export function onDocSaved(listener: (id: string) => void) {
+  savedListeners.add(listener);
+}
+
 export function setSaveState(id: string, next: SaveState) {
   if ((saveStates.get(id) ?? 'saved') === next) return;
   if (next === 'saved') saveStates.delete(id);
@@ -53,7 +60,11 @@ export function scheduleFileSave(id: string) {
   if (saveQueued.has(id)) return;
   saveQueued.add(id);
   // Another save queued while this one ran has the final say, as it has newer text.
-  const finish = (result: SaveState) => { if (!saveQueued.has(id)) setSaveState(id, result); };
+  const finish = (result: SaveState) => {
+    if (saveQueued.has(id)) return;
+    setSaveState(id, result);
+    if (result === 'saved') savedListeners.forEach((l) => l(id));
+  };
   enqueueFileTask(async () => {
     saveQueued.delete(id);
     const doc = state.docs[id];

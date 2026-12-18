@@ -91,6 +91,27 @@ describe('whether a save reached storage (browser)', () => {
   });
 });
 
+describe('words credited for text that failed to save', () => {
+  it('are not counted until a save works, then counted once', async () => {
+    const id = await store.actions.createDoc();
+    const writes = failStorageWrites((key) => key.startsWith('authorsnote:doc:'));
+    store.actions.saveContent(id, paragraph('one two three'), 3, 3);
+    expect(store.getSaveState(id)).toBe('failed');
+    expect(today()).toBe(0);
+    writes.mockRestore();
+    store.actions.saveContent(id, paragraph('one two three four'), 4, 1);
+    expect(store.getSaveState(id)).toBe('saved');
+    expect(today()).toBe(4);
+    expect(store.getState().docLog[id].days[todayKey()]).toBe(4);
+  });
+
+  it('are counted at once when the save works', async () => {
+    const id = await store.actions.createDoc();
+    store.actions.saveContent(id, paragraph('one two'), 2, 2);
+    expect(today()).toBe(2);
+  });
+});
+
 describe('another tab of the app', () => {
   it('sees daily counts another tab has saved', async () => {
     writeFromOtherTab('authorsnote:daily', JSON.stringify({ [todayKey()]: 100 }));
