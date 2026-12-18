@@ -4,7 +4,7 @@ import type { Editor } from '@tiptap/react';
 import { sprintActions } from '../../lib/sprint';
 import { countWordsInNode } from '../../lib/wordcount';
 import { CreditTracker } from '../../lib/credit';
-import { actions, getSaveState, getState, owedCredit } from '../../lib/store';
+import { actions, getSaveState, getState } from '../../lib/store';
 import { createStore } from '../../lib/createStore';
 import { todayKey } from '../../lib/dates';
 import { desktop } from '../../lib/desktop';
@@ -60,7 +60,7 @@ export function useAutosave(docId: string, initialWords: number) {
   const track = useCallback((transaction: Transaction, state: EditorState) => {
     const t = tracker.current;
     if (!t || !transaction.docChanged) return null;
-    const today = (getState().daily[todayKey()] ?? 0) + owedCredit.get().total + pendingCredit.current;
+    const today = (getState().daily[todayKey()] ?? 0) + pendingCredit.current;
     const wordsBefore = t.words;
     const credit = t.apply(transaction, state, today);
     pendingCredit.current += credit;

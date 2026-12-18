@@ -162,25 +162,30 @@ describe('a file that something else changed while it was open', () => {
   });
 });
 
-describe('words credited for text that failed to reach its file', () => {
+describe('words credited for text that is still being saved', () => {
   const today = (store: Awaited<ReturnType<typeof freshStore>>) => store.getState().daily[todayKey()] ?? 0;
+  /** What storage holds, which is what a restart would show. */
+  const stored = () => (JSON.parse(localStorage.getItem('authorsnote:daily') ?? '{}') as Record<string, number>)[todayKey()] ?? 0;
+  const storedForDoc = (id: string) => (JSON.parse(localStorage.getItem('authorsnote:doclog') ?? '{}') as Record<string, { days: Record<string, number> }>)[id]?.days[todayKey()] ?? 0;
 
-  it('are counted when the file is saved, and not before', async () => {
+  it('show at once, and are written to storage when the file is saved', async () => {
     const fake = fakeDesktop(saved('old'));
     const store = await startDesktopApp(fake);
     const [id] = await store.actions.openPaths([PATH]);
     fake.holdWrites();
     store.actions.saveContent(id, paragraph('one two three'), 3, 3);
     await new Promise((r) => setTimeout(r, 0));
-    expect(today(store)).toBe(0);
-    expect(store.owedCredit.get().total).toBe(3); // Still shown as written today.
+    expect(today(store)).toBe(3);
+    expect(store.getState().docLog[id].days[todayKey()]).toBe(3);
+    expect(stored()).toBe(0);
     fake.releaseWrites();
     await new Promise((r) => setTimeout(r, 10));
     expect(today(store)).toBe(3);
-    expect(store.owedCredit.get().total).toBe(0);
+    expect(stored()).toBe(3);
+    expect(storedForDoc(id)).toBe(3);
   });
 
-  it('wait for a save that works, and are then counted once', async () => {
+  it('stay out of storage while saving fails, and are written once a save works', async () => {
     const fake = fakeDesktop(saved('old'));
     const store = await startDesktopApp(fake);
     const [id] = await store.actions.openPaths([PATH]);
@@ -188,12 +193,15 @@ describe('words credited for text that failed to reach its file', () => {
     store.actions.saveContent(id, paragraph('one two three'), 3, 3);
     await new Promise((r) => setTimeout(r, 10));
     expect(store.getSaveState(id)).toBe('failed');
-    expect(today(store)).toBe(0);
+    expect(stored()).toBe(0);
+    expect(today(store)).toBe(3);
     fake.failWritesNow(false);
     expect(await store.saveEverything()).toEqual([]); // Closing tries failed saves again.
+    expect(stored()).toBe(3);
     expect(today(store)).toBe(3);
     store.actions.saveContent(id, paragraph('one two three four'), 4, 1);
     await new Promise((r) => setTimeout(r, 10));
+    expect(stored()).toBe(4);
     expect(today(store)).toBe(4);
   });
 
@@ -205,9 +213,25 @@ describe('words credited for text that failed to reach its file', () => {
     store.actions.saveContent(id, paragraph('one'), 1, 1);
     await new Promise((r) => setTimeout(r, 0));
     store.actions.saveContent(id, paragraph('one two'), 2, 1); // Made while the first is being written.
+    expect(today(store)).toBe(2);
     fake.releaseWrites();
     await new Promise((r) => setTimeout(r, 20));
     expect(today(store)).toBe(2);
+    expect(stored()).toBe(2);
     expect(textOf(JSON.parse(fake.files.get(PATH)!))).toBe('one two');
+  });
+
+  it('never take the day below zero, even before they are stored', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    fake.holdWrites();
+    store.actions.saveContent(id, paragraph('one two'), 2, 2);
+    store.actions.saveContent(id, paragraph(''), 0, -5);
+    expect(today(store)).toBe(0);
+    fake.releaseWrites();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(today(store)).toBe(0);
+    expect(stored()).toBe(0);
   });
 });

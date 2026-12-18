@@ -92,16 +92,20 @@ describe('whether a save reached storage (browser)', () => {
 });
 
 describe('words credited for text that failed to save', () => {
-  it('are not counted until a save works, then counted once', async () => {
+  const stored = () => (JSON.parse(localStorage.getItem('authorsnote:daily') ?? '{}') as Record<string, number>)[todayKey()] ?? 0;
+
+  it('are not stored until a save works, then stored once', async () => {
     const id = await store.actions.createDoc();
     const writes = failStorageWrites((key) => key.startsWith('authorsnote:doc:'));
     store.actions.saveContent(id, paragraph('one two three'), 3, 3);
     expect(store.getSaveState(id)).toBe('failed');
-    expect(today()).toBe(0);
+    expect(stored()).toBe(0);
+    expect(today()).toBe(3);
     writes.mockRestore();
     store.actions.saveContent(id, paragraph('one two three four'), 4, 1);
     expect(store.getSaveState(id)).toBe('saved');
     expect(today()).toBe(4);
+    expect(stored()).toBe(4);
     expect(store.getState().docLog[id].days[todayKey()]).toBe(4);
   });
 
