@@ -265,7 +265,7 @@ describe('settings', () => {
       throw new DOMException('full', 'QuotaExceededError');
     });
     store.actions.saveContent(id, paragraph('x'), 1, 1);
-    expect(store.getState().storageError).toContain('Browser storage is full');
+    expect(store.getState().problems.map((p) => p.message).join('\n')).toContain('Browser storage is full');
   });
 });
 

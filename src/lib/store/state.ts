@@ -128,13 +128,24 @@ export interface AppState {
   /** Net words credited per day: deletions subtract, but never below zero. */
   daily: Record<DayKey, number>;
   settings: Settings;
-  storageError: string | null;
+  /** What has gone wrong, for the writer. See problems.ts. */
+  problems: Problem[];
   /** The browser hasn't agreed to keep this site's data, and the writer hasn't closed the warning. */
   storageAtRisk: boolean;
   /** What couldn't be read from storage and was set aside, in words, for the writer. */
   recoveredData: string[];
   /** Desktop: what happened to files that something else changed, in words, for the writer. */
   fileNotices: string[];
+}
+
+/** What part of the app a problem came from. */
+export type ProblemSource = 'save' | 'browser-storage' | 'file' | 'project' | 'history' | 'recovery';
+
+export interface Problem {
+  /** One problem per id: the source, and which of its things (a document's id, say) it is about. */
+  id: string;
+  source: ProblemSource;
+  message: string;
 }
 
 export const DEFAULT_GOAL = 50000;
@@ -157,7 +168,7 @@ export const DEFAULT_SETTINGS: Settings = {
  */
 const emptyState = (): AppState => ({
   docs: {}, projects: {}, docLog: {}, daily: {}, settings: DEFAULT_SETTINGS,
-  storageError: null, storageAtRisk: false, recoveredData: [], fileNotices: [],
+  problems: [], storageAtRisk: false, recoveredData: [], fileNotices: [],
 });
 
 /**

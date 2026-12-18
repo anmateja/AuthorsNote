@@ -6,7 +6,8 @@ import { desktop } from '../desktop';
 import {
   createDesktopStore, createIndexedDbStore, type HistoryRef, type ProjectRef, type VersionStore,
 } from '../versionStore';
-import { errorText, setState, state, type WritingDoc } from './state';
+import { errorText, state, type WritingDoc } from './state';
+import { reportProblem } from './problems';
 import { enqueueFileTask } from './fileQueue';
 
 let versionStore: VersionStore | null = null;
@@ -56,7 +57,7 @@ export async function keepForProjectVersions(doc: WritingDoc | undefined, except
       }
     });
   } catch (e) {
-    setState({ storageError: `"${doc.title}" was deleted, but a project version that includes it may not be able to bring it back: ${errorText(e)}` });
+    reportProblem('history', doc.id, `"${doc.title}" was deleted, but a project version that includes it may not be able to bring it back: ${errorText(e)}`);
   }
 }
 

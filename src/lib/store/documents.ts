@@ -7,6 +7,7 @@ import { EMPTY_DOC } from '../emptyDoc';
 import { todayKey, type DayKey } from '../dates';
 import { desktop, dirName, parseDoc, serializeDoc } from '../desktop';
 import { errorText, newId, setState, state, type AppState, type DocLog, type WritingDoc } from './state';
+import { reportProblem, resolveProblem } from './problems';
 import { DAILY_KEY, DOC_LOG_KEY, DOC_PREFIX, readDaily, readDocEntry, readDocLog, write } from './persistence';
 import { enqueueFileTask, scheduleFileSave, setSaveState } from './fileQueue';
 import { updateSettings } from './settings';
@@ -63,6 +64,7 @@ export function forgetDoc(id: string) {
   write(DOC_PREFIX + id, null);
   setState({ docs });
   setSaveState(id, 'saved');
+  resolveProblem('save', id);
   if (state.settings.lastEditedId === id) updateSettings({ lastEditedId: null });
 }
 
@@ -128,7 +130,7 @@ export async function warnIfHistoryLeftBehind(doc: WritingDoc, oldPath: string, 
   if (!doc.historyId || oldPath.toLowerCase() === newPath.toLowerCase()) return;
   const left = `${oldPath}.history`;
   if (await desktop!.exists(left).catch(() => false)) {
-    setState({ storageError: `"${doc.title}" moved, but its version history couldn't. It's still in ${left}` });
+    reportProblem('history', doc.id, `"${doc.title}" moved, but its version history couldn't. It's still in ${left}`);
   }
 }
 
@@ -197,7 +199,7 @@ export const documentActions = {
           updateDoc(id, { filePath }, { saveFile: false });
           await warnIfHistoryLeftBehind(current, current.filePath, filePath);
         }
-      }).catch((e) => setState({ storageError: `Couldn't rename the file: ${errorText(e)}` }));
+      }).catch((e) => reportProblem('file', id, `Couldn't rename the file: ${errorText(e)}`));
     }
   },
 
@@ -241,7 +243,7 @@ export const documentActions = {
       const path = await desktop!.saveDocAs(start, doc.title, serializeDoc(current));
       if (path && current.filePath && current.historyId) {
         await desktop!.historyCopy(current.filePath, path).catch((e) => {
-          setState({ storageError: `Saved "${doc.title}", but couldn't copy its version history: ${errorText(e)}` });
+          reportProblem('history', id, `Saved "${doc.title}", but couldn't copy its version history: ${errorText(e)}`);
         });
       }
       return path;

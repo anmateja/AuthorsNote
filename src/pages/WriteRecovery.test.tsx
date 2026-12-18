@@ -294,8 +294,8 @@ describe('a recovery point that cannot be saved', () => {
     const id = await actions.createDoc('Chapter', paragraph('start'), 1);
     vi.spyOn(actions, 'saveVersion').mockRejectedValue(new Error('Storage is full.'));
     expect(await actions.saveRecoveryPoint(id, 'A')).toBeNull();
-    expect(getState().storageError).toContain('Storage is full.');
-    expect(getState().storageError).toContain('still saving as normal');
+    expect(getState().problems.map((p) => p.message).join('\n')).toContain('Storage is full.');
+    expect(getState().problems.map((p) => p.message).join('\n')).toContain('still saving as normal');
 
     actions.saveContent(id, paragraph('still saved'), 2, 0);
     expect(JSON.stringify(getState().docs[id].content)).toContain('still saved');

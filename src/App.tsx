@@ -3,11 +3,14 @@ import { NavLink, Outlet, Route, Routes, useNavigate } from 'react-router-dom';
 import { Home } from './pages/Home';
 import { Icon } from './components/Icon';
 import { PageBoundary } from './components/PageBoundary';
-import { actions, saveEverything, useAppStore } from './lib/store';
+import { actions, canDismissProblem as canDismiss, saveEverything, useAppStore } from './lib/store';
 import { StorageWarning } from './components/StorageWarning';
 import { UpdateBanner } from './components/UpdateBanner';
 import { desktop } from './lib/desktop';
 import { useDocCommands } from './lib/useDocCommands';
+
+/** More than this many at once would fill the screen. */
+const MAX_PROBLEMS_SHOWN = 3;
 
 // Home is what most visits start on, and the rest load when they're asked for.
 const loadWrite = () => import('./pages/Write');
@@ -65,7 +68,7 @@ function useDesktopIntegration() {
 }
 
 function Layout() {
-  const storageError = useAppStore((s) => s.storageError);
+  const problems = useAppStore((s) => s.problems);
   const storageAtRisk = useAppStore((s) => s.storageAtRisk);
   const recoveredData = useAppStore((s) => s.recoveredData);
   const fileNotices = useAppStore((s) => s.fileNotices);
@@ -92,7 +95,15 @@ function Layout() {
           </button>
         </nav>
       </header>
-      {storageError && <div className="banner error" role="alert">{storageError}</div>}
+      {problems.slice(0, MAX_PROBLEMS_SHOWN).map((problem) => (
+        <div key={problem.id} className="banner error split-banner" role="alert">
+          <span>{problem.message}</span>
+          {canDismiss(problem) && <button className="btn small" onClick={() => actions.dismissProblem(problem.id)}>Close</button>}
+        </div>
+      ))}
+      {problems.length > MAX_PROBLEMS_SHOWN && (
+        <div className="banner error" role="alert">…and {problems.length - MAX_PROBLEMS_SHOWN} more problems.</div>
+      )}
       {recoveredData.length > 0 && (
         <div className="banner error split-banner" role="alert">
           <span>

@@ -145,7 +145,7 @@ describe('a browser without IndexedDB', () => {
     vi.stubGlobal('indexedDB', undefined);
     const id = await doc();
     expect(await store.actions.saveRecoveryPoint(id, 'Quiet')).toBeNull();
-    expect(store.getState().storageError).toBeNull();
+    expect(store.getState().problems).toEqual([]);
     expect(store.getState().docs[id].historyId).toBeUndefined();
     await expect(store.actions.saveVersion(id, { name: 'Asked for' })).rejects.toThrow("can't store version history");
   });

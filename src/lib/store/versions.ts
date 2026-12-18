@@ -15,7 +15,8 @@ import {
   nameBeforeRestoring, planRestore, projectVersionLabel, type PlanDoc, type ProjectVersion, type ProjectVersionEntry, type RestoreItem,
 } from '../projectVersions';
 import { putMakingRoom, thinRecoveryPoints } from '../versionStore';
-import { errorText, newId, setState, state, type WritingDoc } from './state';
+import { errorText, newId, state, type WritingDoc } from './state';
+import { reportProblem, resolveProblem } from './problems';
 import { requestPersistentStorage } from './persistence';
 import { enqueueFileTask } from './fileQueue';
 import { putDoc, updateDoc } from './documents';
@@ -134,11 +135,12 @@ export const versionActions = {
     try {
       const meta = await actions.saveVersion(id, { name, kind: 'recovery', ...kept });
       warnedAboutRecovery = false;
+      resolveProblem('recovery');
       return meta;
     } catch (e) {
       if (state.docs[id] && !warnedAboutRecovery) {
         warnedAboutRecovery = true;
-        setState({ storageError: `Couldn't save a recovery point, but your document is still saving as normal. ${errorText(e)}` });
+        reportProblem('recovery', undefined, `Couldn't save a recovery point, but your document is still saving as normal. ${errorText(e)}`);
       }
       return null;
     }

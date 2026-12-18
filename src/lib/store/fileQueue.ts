@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import { desktop, fileName, serializeDoc } from '../desktop';
 import { errorText, setState, state, type SaveState } from './state';
+import { reportProblem, resolveProblem } from './problems';
 
 /**
  * File operations run one at a time, in order, across all documents and projects,
@@ -60,7 +61,7 @@ export function scheduleFileSave(id: string) {
       const { revision, keptCopy } = await desktop!.writeDoc(doc.filePath, serializeDoc(doc), doc.revision);
       const now = state.docs[id];
       if (now) setState({ docs: { ...state.docs, [id]: { ...now, revision } } });
-      if (state.storageError) setState({ storageError: null });
+      resolveProblem('save', id);
       if (keptCopy) {
         setState({
           fileNotices: [...state.fileNotices, `"${doc.title}" was changed outside AuthorsNote while it was open. Your text is saved, and what the other change left in the file is kept as "${fileName(keptCopy)}", in the same folder`],
@@ -70,7 +71,7 @@ export function scheduleFileSave(id: string) {
     finish('saved');
   }).catch((e) => {
     finish('failed');
-    setState({ storageError: `Couldn't save "${state.docs[id]?.title}": ${errorText(e)}` });
+    reportProblem('save', id, `Couldn't save "${state.docs[id]?.title}": ${errorText(e)}`);
   });
 }
 
