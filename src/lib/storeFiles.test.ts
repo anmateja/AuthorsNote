@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { freshStore } from '../../test/freshStore';
+import { todayKey } from './dates';
 import { serializeDoc } from './desktop';
 
 const paragraph = (text: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
@@ -11,6 +12,7 @@ function fakeDesktop(initial: string) {
   const files = new Map([[PATH, initial]]);
   let release: () => void = () => {};
   let hold: Promise<void> | null = null;
+  let failWrites = false;
   let releaseRead: () => void = () => {};
   let readHold: Promise<void> | null = null;
   const reads: string[] = [];
@@ -24,6 +26,7 @@ function fakeDesktop(initial: string) {
     // The revision is the text itself, which is all a fake needs to tell whether the file changed.
     writeDoc: async (path: string, data: string, expected?: string | null) => {
       if (hold) await hold;
+      if (failWrites) throw new Error('disk full');
       const current = files.get(path);
       let keptCopy: string | undefined;
       if (expected && current !== undefined && current !== expected && current !== data) {
@@ -47,6 +50,7 @@ function fakeDesktop(initial: string) {
     /** Writes wait until `releaseWrites` is called. */
     holdWrites() { hold = new Promise((r) => { release = r; }); },
     releaseWrites() { release(); hold = null; },
+    failWritesNow(fail: boolean) { failWrites = fail; },
     holdReads() { readHold = new Promise((r) => { releaseRead = r; }); },
     releaseReads() { releaseRead(); readHold = null; },
   };
@@ -155,5 +159,55 @@ describe('a file that something else changed while it was open', () => {
     }
     expect(store.getState().fileNotices).toEqual([]);
     expect([...fake.files.keys()]).toEqual([PATH]);
+  });
+});
+
+describe('words credited for text that failed to reach its file', () => {
+  const today = (store: Awaited<ReturnType<typeof freshStore>>) => store.getState().daily[todayKey()] ?? 0;
+
+  it('are counted when the file is saved, and not before', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    fake.holdWrites();
+    store.actions.saveContent(id, paragraph('one two three'), 3, 3);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(today(store)).toBe(0);
+    expect(store.owedCredit.get().total).toBe(3); // Still shown as written today.
+    fake.releaseWrites();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(today(store)).toBe(3);
+    expect(store.owedCredit.get().total).toBe(0);
+  });
+
+  it('wait for a save that works, and are then counted once', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    fake.failWritesNow(true);
+    store.actions.saveContent(id, paragraph('one two three'), 3, 3);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(store.getSaveState(id)).toBe('failed');
+    expect(today(store)).toBe(0);
+    fake.failWritesNow(false);
+    expect(await store.saveEverything()).toEqual([]); // Closing tries failed saves again.
+    expect(today(store)).toBe(3);
+    store.actions.saveContent(id, paragraph('one two three four'), 4, 1);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(today(store)).toBe(4);
+  });
+
+  it('are counted once when several saves are made before the file is written', async () => {
+    const fake = fakeDesktop(saved('old'));
+    const store = await startDesktopApp(fake);
+    const [id] = await store.actions.openPaths([PATH]);
+    fake.holdWrites();
+    store.actions.saveContent(id, paragraph('one'), 1, 1);
+    await new Promise((r) => setTimeout(r, 0));
+    store.actions.saveContent(id, paragraph('one two'), 2, 1); // Made while the first is being written.
+    fake.releaseWrites();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(today(store)).toBe(2);
+    expect(textOf(JSON.parse(fake.files.get(PATH)!))).toBe('one two');
   });
 });
