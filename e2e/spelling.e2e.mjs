@@ -12,7 +12,7 @@ const APP = process.argv[2] ?? process.cwd();
 const require = createRequire(path.join(APP, 'package.json'));
 const electronBin = require('electron');
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-spelling-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-spelling-'));
 const profile = path.join(root, 'profile');
 const documents = path.join(root, 'Documents');
 fs.mkdirSync(documents, { recursive: true });

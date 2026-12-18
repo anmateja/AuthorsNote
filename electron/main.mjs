@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   assertDocPath, assertProjectDir, cleanName, copyHistoryDir, countWords, createDocFile, createProjectDir,
-  deleteKeptCopy, deleteVersionSnapshot, dissolveProjectDir, DOC_EXT, historyDir, moveDocFile, PROJECT_HISTORY_DIR,
+  deleteKeptCopy, deleteVersionSnapshot, dissolveProjectDir, DOC_EXT, DOC_EXTS, hasDocExt, historyDir, moveDocFile, PROJECT_HISTORY_DIR,
   readHistoryIndex, readKeptCopy, readProjectDir, readProjectHistoryIndex, readVersionSnapshot, renameDocFile,
   renameProjectDir, setAsideHistory, setAsideProjectHistory, writeAtomic, writeExportFolder, writeHistoryIndex,
   writeKeptCopy, writeProjectFile, writeProjectHistoryIndex, writeVersionSnapshot,
@@ -16,24 +16,27 @@ import {
 import { isAppPage } from './navigation.mjs';
 import { installDictionaries, languagesFor, NO_DOWNLOADS_URL, SPELL_LANGUAGES } from './spelling.mjs';
 import { setupUpdates } from './updates.mjs';
+import { chooseUserDataDir } from './userData.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 const APP_FILE = path.join(here, '..', 'dist', 'index.html');
-const DOC_FILTER = { name: 'AuthorsNote document', extensions: [DOC_EXT] };
+const DOC_FILTER = { name: 'AuthorsNote document', extensions: DOC_EXTS };
 const DATA_FILTER = { name: 'AuthorsNote data', extensions: ['json'] };
 
-// The app's name, which Windows file and message dialogs use as their title. It comes from
-// package.json ("nano-writer"), and the saved settings and word counts live in a folder named
-// after that, so keep pointing at that folder after changing the name.
-const userDataDir = app.getPath('userData');
+// The app's name, which Windows file and message dialogs use as their title. The saved settings and
+// word counts live in a folder called AuthorsNote. One left by the app's old name is moved there. A
+// --user-data-dir given on the command line (the tests do) is used as it is.
+const userDataDir = app.commandLine.hasSwitch('user-data-dir')
+  ? app.getPath('userData')
+  : chooseUserDataDir(app.getPath('appData'));
 app.setName('AuthorsNote');
 app.setPath('userData', userDataDir);
 app.setAppUserModelId('com.authorsnote.app');
 
 /** @type {BrowserWindow | null} */
 let win = null;
-/** .nwd paths passed on the command line (e.g. double-clicked in Explorer) not yet handed to the renderer. */
+/** Document paths passed on the command line (e.g. double-clicked in Explorer) not yet handed to the renderer. */
 /** @type {string[]} */
 let pendingOpens = [];
 
@@ -41,7 +44,7 @@ let pendingOpens = [];
 
 /** @param {string[]} argv */
 const docPathsFrom = (argv) =>
-  argv.filter((a) => a.toLowerCase().endsWith(`.${DOC_EXT}`) && existsSync(a)).map((a) => path.resolve(a));
+  argv.filter((a) => hasDocExt(a) && existsSync(a)).map((a) => path.resolve(a));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -112,7 +115,7 @@ async function prepareSpelling() {
  * over the desktop. It's still a real, shown window, because some checks need real focus and visibility.
  * Only an app run from source honours this: an installed copy always opens where the writer can see it.
  */
-const HIDDEN = !app.isPackaged && process.env.NW_E2E_HIDDEN === '1';
+const HIDDEN = !app.isPackaged && process.env.AN_E2E_HIDDEN === '1';
 
 function createWindow() {
   restoreTheme();
@@ -405,7 +408,7 @@ function registerIpc() {
   handle('historySetAside', setAsideHistory);
   handle('historyCopy', copyHistoryDir);
 
-  // ---------- projects: a folder holding project.json and the project's .nwd files ----------
+  // ---------- projects: a folder holding project.json and the project's document files ----------
 
   handle('createProject', createProjectDir);
   handle('readProject', readProjectDir);

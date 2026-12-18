@@ -15,14 +15,14 @@ const env = process.env;
  */
 const signing =
   env.AZURE_TENANT_ID && env.AZURE_CLIENT_ID && env.AZURE_CLIENT_SECRET &&
-  env.NW_SIGN_ENDPOINT && env.NW_SIGN_ACCOUNT && env.NW_SIGN_PROFILE && env.NW_SIGN_PUBLISHER
+  env.AN_SIGN_ENDPOINT && env.AN_SIGN_ACCOUNT && env.AN_SIGN_PROFILE && env.AN_SIGN_PUBLISHER
     ? {
-        endpoint: env.NW_SIGN_ENDPOINT, // e.g. https://eus.codesigning.azure.net/
-        codeSigningAccountName: env.NW_SIGN_ACCOUNT,
-        certificateProfileName: env.NW_SIGN_PROFILE,
+        endpoint: env.AN_SIGN_ENDPOINT, // e.g. https://eus.codesigning.azure.net/
+        codeSigningAccountName: env.AN_SIGN_ACCOUNT,
+        certificateProfileName: env.AN_SIGN_PROFILE,
         // Must match the certificate's subject name exactly. It's also written
         // into the app so the updater only installs updates signed by this publisher.
-        publisherName: env.NW_SIGN_PUBLISHER,
+        publisherName: env.AN_SIGN_PUBLISHER,
       }
     : undefined;
 
@@ -38,7 +38,7 @@ module.exports = {
   },
   nsis: { oneClick: false, allowToChangeInstallationDirectory: true, perMachine: false },
   fileAssociations: [
-    { ext: 'nwd', name: 'AuthorsNote document', description: 'AuthorsNote document', role: 'Editor' },
+    { ext: ['an', 'nwd'], name: 'AuthorsNote document', description: 'AuthorsNote document', role: 'Editor' },
   ],
   // Where releases are published, and where the installed app looks for updates
   // (written into the app as resources/app-update.yml). This is the code repo itself, which
@@ -46,8 +46,8 @@ module.exports = {
   publish: [
     {
       provider: 'github',
-      owner: env.NW_RELEASE_OWNER || 'anmateja',
-      repo: env.NW_RELEASE_REPO || 'AuthorsNote',
+      owner: env.AN_RELEASE_OWNER || 'anmateja',
+      repo: env.AN_RELEASE_REPO || 'AuthorsNote',
       // Releases start as drafts: nobody gets an update until you press Publish on GitHub.
       releaseType: 'draft',
     },

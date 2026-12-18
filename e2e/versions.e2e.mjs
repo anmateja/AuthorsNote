@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 const APP = process.argv[2] ?? process.cwd();
 const SHOTS = process.argv[3];
 const electronBin = createRequire(path.join(APP, 'package.json'))('electron');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-versions-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-versions-'));
 const docs = path.join(root, 'Documents');
 const folder = path.join(docs, 'AuthorsNote');
 const results = [];
@@ -56,7 +56,7 @@ try {
   await page.keyboard.type('The first draft of this.');
   await wait(600);
 
-  const file = path.join(folder, 'Chapter.nwd');
+  const file = path.join(folder, 'Chapter.an');
   const sidecar = `${file}.history`;
   check('no history folder before the first version', fs.existsSync(file) && !fs.existsSync(sidecar));
 
@@ -257,7 +257,7 @@ try {
   await page.getByLabel('Document title').fill('Renamed');
   await page.getByLabel('Document title').press('Enter');
   await wait(500);
-  const renamed = path.join(folder, 'Renamed.nwd');
+  const renamed = path.join(folder, 'Renamed.an');
   check('a rename takes the folder along', fs.existsSync(`${renamed}.history`) && !fs.existsSync(sidecar));
   await panel().getByRole('button', { name: 'Close versions' }).click();
   await page.getByRole('button', { name: /Versions/ }).click();
@@ -291,7 +291,7 @@ try {
 
   // ---------- recovery points ----------
   const recoveryNames = async () => {
-    const file = path.join(folder, 'Renamed.nwd.history', 'index.json');
+    const file = path.join(folder, 'Renamed.an.history', 'index.json');
     const index = JSON.parse(fs.readFileSync(file, 'utf8'));
     return index.versions.filter((v) => v.kind === 'recovery' && !v.deletedAt).map((v) => v.name);
   };
@@ -325,7 +325,7 @@ try {
   process.kill(await app.evaluate(() => process.pid), 'SIGKILL');
   await app.close().catch(() => {});
   await wait(1500);
-  check('a forced quit leaves the text in the file', fs.readFileSync(path.join(folder, 'Renamed.nwd'), 'utf8').includes('before the crash'));
+  check('a forced quit leaves the text in the file', fs.readFileSync(path.join(folder, 'Renamed.an'), 'utf8').includes('before the crash'));
   check('a forced quit gave the app no time to save a recovery point', countOf(await recoveryNames(), 'When you closed this document') === closedBeforeCrash);
   ({ app, page } = await launch());
   await page.getByRole('link', { name: 'Write', exact: true }).click();

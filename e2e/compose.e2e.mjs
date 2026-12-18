@@ -13,7 +13,7 @@ const SHOTS = process.argv[3];
 const require = createRequire(path.join(APP, 'package.json'));
 const electronBin = require('electron');
 const drafts = JSON.parse(fs.readFileSync(path.join(APP, 'test', 'fixtures', 'longest-night.json'), 'utf8'));
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-compose-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-compose-'));
 const docs = path.join(root, 'Documents');
 const folder = path.join(docs, 'AuthorsNote');
 const results = [];
@@ -35,8 +35,8 @@ async function launch() {
 function writeDoc(title, content) {
   fs.mkdirSync(folder, { recursive: true });
   const words = content.flatMap((n) => n.content?.[0].text.split(/\s+/) ?? []).length;
-  fs.writeFileSync(path.join(folder, `${title}.nwd`), JSON.stringify({
-    format: 'nanowriter', version: 1, title, content: { type: 'doc', content }, wordCount: words, createdAt: 1, updatedAt: 1,
+  fs.writeFileSync(path.join(folder, `${title}.an`), JSON.stringify({
+    format: 'authorsnote', version: 1, title, content: { type: 'doc', content }, wordCount: words, createdAt: 1, updatedAt: 1,
   }));
 }
 
@@ -63,11 +63,11 @@ try {
   ({ app, page } = await launch());
   // The same way a file double-clicked in Explorer arrives.
   for (const title of ['Draft two', 'Draft one']) {
-    await app.evaluate(({ BrowserWindow }, file) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', file), path.join(folder, `${title}.nwd`));
+    await app.evaluate(({ BrowserWindow }, file) => BrowserWindow.getAllWindows()[0].webContents.send('open-path', file), path.join(folder, `${title}.an`));
     await page.waitForFunction((wanted) => document.querySelector('.title-input')?.value === wanted, title);
     await wait(300);
   }
-  const file = path.join(folder, 'Draft one.nwd');
+  const file = path.join(folder, 'Draft one.an');
   const sidecar = `${file}.history`;
   const wordsBefore = await todayWords();
 

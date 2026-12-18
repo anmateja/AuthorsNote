@@ -39,8 +39,8 @@ try {
     await page.getByRole('link', { name: 'Home' }).click(); // leave right away: the last save is still pending
     await page.waitForSelector('.doc-list');
   }
-  const keepFile = path.join(dir, 'Keep me.nwd');
-  const binFile = path.join(dir, 'Bin me.nwd');
+  const keepFile = path.join(dir, 'Keep me.an');
+  const binFile = path.join(dir, 'Bin me.an');
   const todayBefore = await today();
 
   // Remove from list.
@@ -64,7 +64,7 @@ try {
   await page.getByRole('button', { name: 'Delete Bin me' }).click();
   await wait(600);
   check('delete confirmation points to Remove from list', dialogs.at(-1)?.includes('Recycle Bin') && dialogs.at(-1).includes('use Remove from list instead'));
-  check('deleted file is moved to the Recycle Bin', !fs.existsSync(binFile) && fs.existsSync(path.join(root, 'Documents', '..', 'RecycleBin', 'Bin me.nwd')));
+  check('deleted file is moved to the Recycle Bin', !fs.existsSync(binFile) && fs.existsSync(path.join(root, 'Documents', '..', 'RecycleBin', 'Bin me.an')));
   check('deleted document leaves the list', !(await rows()).some((r) => r.includes('Bin me')));
 
   // Missing file: only Remove from list is offered.

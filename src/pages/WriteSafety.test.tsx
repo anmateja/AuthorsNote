@@ -32,7 +32,7 @@ describe("a document the editor can't read", () => {
     await screen.findByText(/can't open "Chapter"/i);
     expect(getState().docs[id].content).toEqual(fromTheFuture);
     expect(getState().docs[id].wordCount).toBe(2);
-    expect(localStorage.getItem(`nanowriter:doc:${id}`)).toContain('precious words');
+    expect(localStorage.getItem(`authorsnote:doc:${id}`)).toContain('precious words');
   });
 
   it('still opens a document that is only slightly out of order', async () => {
@@ -116,8 +116,8 @@ describe('a document open in another tab', () => {
     show(id);
     await screen.findByText(/"Chapter" is open in another tab/);
     // The other tab's last save, which this tab hasn't heard about yet.
-    const stored = JSON.parse(localStorage.getItem(`nanowriter:doc:${id}`)!);
-    localStorage.setItem(`nanowriter:doc:${id}`, JSON.stringify({ ...stored, content: paragraph('newest words') }));
+    const stored = JSON.parse(localStorage.getItem(`authorsnote:doc:${id}`)!);
+    localStorage.setItem(`authorsnote:doc:${id}`, JSON.stringify({ ...stored, content: paragraph('newest words') }));
     await act(async () => { locks.release(lockName(id)); });
     await waitFor(() => expect(editorOnPage()).not.toBeNull());
     expect(editorOnPage()!.editor.getText()).toBe('newest words');

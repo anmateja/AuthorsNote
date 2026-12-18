@@ -3,10 +3,10 @@ import type { DayKey, MonthKey } from './dates';
 /**
  * A metrics backup: daily word counts and monthly goals, as a .json file.
  * Used to back them up or move them between the browser and desktop apps.
- * Documents aren't included; they move as files (export/import or .nwd).
+ * Documents aren't included; they move as files (export/import or .an).
  */
 export interface MetricsFile {
-  format: 'nanowriter-data';
+  format: 'authorsnote-data';
   version: 1;
   exportedAt: string;
   daily: Record<DayKey, number>;
@@ -20,7 +20,7 @@ export interface Metrics {
 
 export function serializeMetrics(m: Metrics): string {
   const file: MetricsFile = {
-    format: 'nanowriter-data',
+    format: 'authorsnote-data',
     version: 1,
     exportedAt: new Date().toISOString(),
     // Days with no words carry no information, so leave them out.
@@ -47,7 +47,8 @@ export function parseMetrics(text: string): Metrics & { skipped: number } {
   } catch {
     throw new Error("This file isn't an AuthorsNote data file (it isn't valid JSON).");
   }
-  if (data?.format !== 'nanowriter-data') {
+  // A file made before the rename says 'nanowriter-data'.
+  if (data?.format !== 'authorsnote-data' && (data?.format as string | undefined) !== 'nanowriter-data') {
     throw new Error("This file isn't an AuthorsNote data file. Use one made with Export data.");
   }
   if (data.version !== 1) {

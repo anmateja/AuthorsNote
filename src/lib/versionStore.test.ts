@@ -44,7 +44,7 @@ function fakeSidecar() {
 // Both places follow the same rules, so they get the same tests.
 const adapters: [string, () => VersionStore, HistoryRef][] = [
   ['IndexedDB', () => createIndexedDbStore(new IDBFactory()), { historyId: 'h1' }],
-  ['the desktop folder', () => createDesktopStore(fakeSidecar().api), { historyId: 'h1', filePath: 'C:\\docs\\a.nwd' }],
+  ['the desktop folder', () => createDesktopStore(fakeSidecar().api), { historyId: 'h1', filePath: 'C:\\docs\\a.an' }],
 ];
 
 describe.each(adapters)('versions in %s', (_name, make, ref) => {
@@ -305,7 +305,7 @@ describe('project versions in the project folder', () => {
 });
 
 describe('the desktop folder', () => {
-  const ref = { historyId: 'h1', filePath: 'C:\\docs\\a.nwd' };
+  const ref = { historyId: 'h1', filePath: 'C:\\docs\\a.an' };
 
   it("ignores a folder that belongs to another document, and doesn't overwrite it", async () => {
     const { api, indexes } = fakeSidecar();

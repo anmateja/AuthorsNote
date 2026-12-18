@@ -40,7 +40,7 @@ describe('version history', () => {
 });
 
 const dataFile = (data: object) =>
-  new File([JSON.stringify({ format: 'nanowriter-data', version: 1, daily: {}, goals: {}, ...data })], 'backup.json');
+  new File([JSON.stringify({ format: 'authorsnote-data', version: 1, daily: {}, goals: {}, ...data })], 'backup.json');
 
 function importFile(file: File) {
   const input = document.querySelector('input[type=file]') as HTMLInputElement;

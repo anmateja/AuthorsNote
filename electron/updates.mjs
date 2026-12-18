@@ -69,7 +69,7 @@ export function setupUpdates(options) {
   getWindow = options.getWindow;
   // Development builds have nothing to update, unless testing the updater
   // against a local server (see dev-app-update.yml in the README).
-  const enabled = app.isPackaged || process.env.NANOWRITER_DEV_UPDATES === '1';
+  const enabled = app.isPackaged || process.env.AUTHORSNOTE_DEV_UPDATES === '1';
 
   ipcMain.handle('updates:status', () => status);
   ipcMain.handle('updates:check', () => (enabled ? check() : status));

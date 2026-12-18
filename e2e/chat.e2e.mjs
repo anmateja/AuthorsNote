@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 
 const APP = process.argv[2] ?? process.cwd();
 const electronBin = createRequire(path.join(APP, 'package.json'))('electron');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-chat-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-chat-'));
 const docs = path.join(root, 'Documents');
 const results = [];
 const check = (name, ok, detail = '') =>
@@ -29,7 +29,7 @@ try {
   const statusBar = () => page.locator('.status-bar').innerText();
   const count = async (what) => Number((await statusBar()).match(new RegExp(`([\\d,]+) ${what}`))?.[1].replace(/,/g, ''));
   const docFile = () => {
-    const files = fs.readdirSync(docs, { recursive: true }).filter((f) => f.endsWith('.nwd'));
+    const files = fs.readdirSync(docs, { recursive: true }).filter((f) => f.endsWith('.an'));
     return files.length === 1 ? fs.readFileSync(path.join(docs, files[0]), 'utf8') : '';
   };
 

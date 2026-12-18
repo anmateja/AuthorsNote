@@ -35,12 +35,12 @@ try {
   const today = new Date(); const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const exported = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')) : null;
   check('Save dialog offers a dated .json name', /AuthorsNote data \d{4}-\d{2}-\d{2}\.json$/.test(saveOpts?.defaultPath) && saveOpts.filters[0].extensions[0] === 'json', saveOpts?.defaultPath);
-  check('export writes daily counts', exported?.format === 'nanowriter-data' && exported.daily[key] === 6, JSON.stringify(exported?.daily));
+  check('export writes daily counts', exported?.format === 'authorsnote-data' && exported.daily[key] === 6, JSON.stringify(exported?.daily));
   check('result message shows the path', (await page.locator('.setting-result').innerText()).includes(out));
 
   // Import a file made by the browser version: a bigger count today, plus an older day and a goal.
   const fromWeb = path.join(root, 'from-browser.json');
-  fs.writeFileSync(fromWeb, JSON.stringify({ format: 'nanowriter-data', version: 1, exportedAt: 'x', daily: { [key]: 1500, '2026-10-15': 2000 }, goals: { '2026-12': 30000 } }));
+  fs.writeFileSync(fromWeb, JSON.stringify({ format: 'authorsnote-data', version: 1, exportedAt: 'x', daily: { [key]: 1500, '2026-10-15': 2000 }, goals: { '2026-12': 30000 } }));
   await app.evaluate((_e, p) => { globalThis.__next = { open: [p] }; }, fromWeb);
   let confirmText = null;
   page.once('dialog', async (d) => { confirmText = d.message(); await d.accept(); });

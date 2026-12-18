@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 
 const APP = process.argv[2] ?? process.cwd();
 const electronBin = createRequire(path.join(APP, 'package.json'))('electron');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-find-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-find-'));
 const docs = path.join(root, 'Documents');
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
@@ -25,7 +25,7 @@ try {
   const prose = page.locator('.ProseMirror');
   const statusBar = () => page.locator('.status-bar').innerText();
   const counter = () => page.locator('.find-count').innerText();
-  const docFiles = () => fs.readdirSync(docs, { recursive: true }).filter((f) => f.endsWith('.nwd'));
+  const docFiles = () => fs.readdirSync(docs, { recursive: true }).filter((f) => f.endsWith('.an'));
 
   await prose.click();
   await page.keyboard.type('Maya met Al. Also Maya left.');

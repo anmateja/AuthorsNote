@@ -51,7 +51,7 @@ describe('collectPackages', () => {
     const names = list.map((p) => p.name);
     expect(names).toEqual([...new Set(names)].sort((a, b) => a.localeCompare(b)));
     expect(names).toEqual(expect.arrayContaining(['@tiptap/core', 'jszip', 'react']));
-    expect(names).not.toContain('nano-writer');
+    expect(names).not.toContain('authors-note');
     expect(list.find((p) => p.name === 'jszip')!.licence).toBe('(MIT OR GPL-3.0-or-later)');
   });
 

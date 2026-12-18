@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 
 const APP = process.argv[2] ?? process.cwd();
 const electronBin = createRequire(path.join(APP, 'package.json'))('electron');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-licences-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-licences-'));
 const results = [];
 const check = (name, ok, detail = '') =>
   results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${String(detail).replace(/\s+/g, ' ')})` : ''}`);

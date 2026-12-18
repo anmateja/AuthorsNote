@@ -88,7 +88,7 @@ export function Home() {
         {isDesktop && (
           <button className="action" onClick={openDocs}>
             <Icon name="open" size={22} />
-            <span><strong>Open document</strong><small>A .nwd file from your computer</small></span>
+            <span><strong>Open document</strong><small>An AuthorsNote file from your computer</small></span>
           </button>
         )}
         <ImportButton className="action">

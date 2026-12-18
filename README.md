@@ -4,7 +4,7 @@ A NaNoWriMo writing app: a word processor that tracks how many words you write e
 Built with Vite, React and TypeScript. The same code runs in two ways:
 
 - **In a browser:** documents and word counts are stored in the browser's localStorage, so no server is needed.
-- **As a Windows desktop app** (Electron): each document is a `.nwd` file on your computer.
+- **As a Windows desktop app** (Electron): each document is an `.an` file on your computer.
 
 ## Run it
 
@@ -71,12 +71,12 @@ What's different on the desktop:
   every 4 hours, downloads it in the background, and offers *Restart now*. Otherwise it installs
   the next time you quit. Settings shows the version and has *Check for updates*. Publishing
   updates (and code signing) is explained in [docs/RELEASING.md](docs/RELEASING.md).
-- Double-clicking a `.nwd` file opens it in AuthorsNote (after installing).
+- Double-clicking an `.an` file opens it in AuthorsNote (after installing). Documents made before the app was renamed end in `.nwd`; they open the same, and keep their name.
 - **Removing documents:** on Home, *Remove from list* takes a document off your list and leaves
   its file where it is (open it again any time with *Open document*). *Delete* moves the file
   to the Recycle Bin. Neither changes your daily word counts.
 - Daily word counts, goals and settings are stored in the app's profile folder
-  (`%APPDATA%\nano-writer`, which keeps its old name so existing data still loads), not in the documents. Use *Export data* in Settings to back them up.
+  (`%APPDATA%\AuthorsNote`; a folder left by the old name, `nano-writer`, is moved there the first time the new version starts), not in the documents. Use *Export data* in Settings to back them up.
 
 ## Supported browsers
 
@@ -92,6 +92,8 @@ The desktop app keeps documents as files, so none of this applies to it.
 A document can be open in only one tab at a time, so two tabs can't overwrite each other's work. In another tab it says it's open elsewhere, and opens there once the first tab closes it. Word counts from every tab add up.
 
 ## Backing up and moving your data
+
+How everything is stored, for developers: [docs/DATA-FORMATS.md](docs/DATA-FORMATS.md).
 
 *Settings → Your data* has **Export data** and **Import data**, in both versions.
 
@@ -129,8 +131,8 @@ A project groups documents, with its own name, description and monthly goals.
   your daily word counts are kept.
 
 **How they're stored.** On the desktop a project is a folder (in your default save folder) holding `project.json`
-(name, description, goals) and the project's `.nwd` files. Moving a document in or out moves its file, renaming
-the project renames the folder, and a `.nwd` copied into the folder appears in the project at the next start.
+(name, description, goals) and the project's document files. Moving a document in or out moves its file, renaming
+the project renames the folder, and a document file copied into the folder appears in the project at the next start.
 *Open project* adds an existing project folder. In the browser, projects are stored with everything else in
 localStorage.
 
@@ -195,7 +197,7 @@ Nothing is saved for text that's already in the document's history, or for an em
 
 If there's no room for a new version, the document's oldest recovery points are removed until it fits. If it still doesn't, you'll see a message, and the document itself keeps saving.
 
-**How they're stored.** Every version is a full, compressed copy of the document, kept apart from the document itself, so trouble storing versions never stops a document saving. On the desktop they're in a folder beside the file, such as `Chapter 1.nwd.history`, which appears the first time you open a document that has any text, and which follows the document when the app renames, moves or deletes it, and which is copied by *Save as*. If you move or copy a `.nwd` file yourself, take that folder along to keep its history. Sending someone just the `.nwd` file doesn't include your old drafts. The file and its folder share an ID, so a folder left behind by some other document of the same name is never shown, and is renamed rather than overwritten. In the browser, versions are in IndexedDB, which has far more room than localStorage. Like the documents there, they stay in that browser on that device, and clearing the site's data removes them. The app asks the browser to keep this site's data under storage pressure. Chrome and Edge decide by themselves, and new sites are often refused, while Firefox asks you. If it's refused, a warning explains the risk and offers *Try again*. It's amber, turning red once any document reaches 3,000 words, and it comes back each session unless you tick *Don't show this again*. *Settings › Your browser* shows the browser's answer, can try again, and turns the warning back on. Safari can clear a site's data after seven days of browsing without opening it, which the Versions panel mentions there. Deleting a document deletes its versions too.
+**How they're stored.** Every version is a full, compressed copy of the document, kept apart from the document itself, so trouble storing versions never stops a document saving. On the desktop they're in a folder beside the file, such as `Chapter 1.an.history`, which appears the first time you open a document that has any text, and which follows the document when the app renames, moves or deletes it, and which is copied by *Save as*. If you move or copy a document file yourself, take that folder along to keep its history. Sending someone just the document file doesn't include your old drafts. The file and its folder share an ID, so a folder left behind by some other document of the same name is never shown, and is renamed rather than overwritten. In the browser, versions are in IndexedDB, which has far more room than localStorage. Like the documents there, they stay in that browser on that device, and clearing the site's data removes them. The app asks the browser to keep this site's data under storage pressure. Chrome and Edge decide by themselves, and new sites are often refused, while Firefox asks you. If it's refused, a warning explains the risk and offers *Try again*. It's amber, turning red once any document reaches 3,000 words, and it comes back each session unless you tick *Don't show this again*. *Settings › Your browser* shows the browser's answer, can try again, and turns the warning back on. Safari can clear a site's data after seven days of browsing without opening it, which the Versions panel mentions there. Deleting a document deletes its versions too.
 
 **For a later move to a server.** `src/lib/versionStore.ts` is the only code that touches IndexedDB or the history folders. Records have global IDs, a `schemaVersion` and an `updatedAt`, snapshots are separate from their records, and a deleted version leaves a small tombstone for 30 days. `dump()` and `load()` turn a whole history into one zip file and back, for moving it. That isn't offered as a feature for writers.
 
@@ -304,7 +306,7 @@ Every build writes `third-party-licences.html` next to `index.html`: the name, v
 - `src/components/WordsChart.tsx`: bar chart with a table view
 - `src/pages/`: Home, Metrics, Settings, Write
 - `src/components/write/`: parts of the Write page: its header, status bar, the screens shown instead of a document that can't be opened, saving as the writer types (`useAutosave`), recovery points (`useRecoveryPoints`), version history (`useVersionActions`, with `replaceDocument` for restoring and composing), the desktop menus (`useDesktopMenu`), and typewriter scrolling
-- `src/lib/desktop.ts`: the desktop API's types, and the `.nwd` file format
+- `src/lib/desktop.ts`: the desktop API's types, and the document file format
 - `src/lib/metricsData.ts`: the word-count backup file format and the "keep the larger number" merge
 - `src/lib/projectExport.ts`: exporting a whole project as a folder or zip
 - `src/lib/useDocCommands.ts`: new / open / import, shared by buttons and the desktop menu

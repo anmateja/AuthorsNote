@@ -16,7 +16,7 @@ import type { ProjectVersion } from './projectVersions';
  */
 export interface HistoryRef {
   historyId: string;
-  /** Desktop: the .nwd file, whose sidecar folder holds the history. */
+  /** Desktop: the document file, whose sidecar folder holds the history. */
   filePath?: string;
 }
 

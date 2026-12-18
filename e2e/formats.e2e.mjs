@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 
 const APP = process.argv[2] ?? process.cwd();
 const electronBin = createRequire(path.join(APP, 'package.json'))('electron');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nanowriter-formats-'));
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'authorsnote-formats-'));
 const docs = path.join(root, 'Documents');
 const results = [];
 const check = (name, ok, detail = '') => results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${String(detail).replace(/\s+/g, ' ')})` : ''}`);
@@ -28,7 +28,7 @@ try {
   const formatButton = page.getByRole('button', { name: /^Document format/ });
   const style = (i, prop) => paragraphs.nth(i).evaluate((el, p) => getComputedStyle(el)[p], prop);
   const docFile = () => {
-    const files = fs.readdirSync(docs, { recursive: true }).filter((f) => f.endsWith('.nwd'));
+    const files = fs.readdirSync(docs, { recursive: true }).filter((f) => f.endsWith('.an'));
     return files.length === 1 ? fs.readFileSync(path.join(docs, files[0]), 'utf8') : '';
   };
   const choose = async (label) => {
