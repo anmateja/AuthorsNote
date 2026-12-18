@@ -23,18 +23,21 @@ const CHECK_EVERY_MS = 4 * 60 * 60 * 1000;
  * What the app shows about updates.
  * state: 'unsupported' | 'idle' | 'checking' | 'up-to-date' | 'downloading' | 'ready' | 'error'
  */
+/** @type {{ state: string, currentVersion: string, [key: string]: unknown }} */
 let status = { state: 'idle', currentVersion: app.getVersion() };
 /** @type {() => Electron.BrowserWindow | null} */
 let getWindow = () => null;
 
+/** @param {{ state: string, [key: string]: unknown }} next */
 function setStatus(next) {
   status = { ...next, currentVersion: app.getVersion() };
   getWindow()?.webContents.send('updates:status', status);
 }
 
 /** Turns updater errors into something a writer can act on. */
+/** @param {unknown} err */
 function friendlyError(err) {
-  const text = String(err?.message ?? err);
+  const text = String(err instanceof Error ? err.message : err);
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|ERR_INTERNET_DISCONNECTED|net::/i.test(text)) {
     return "Couldn't reach the update server. Check your internet connection.";
   }

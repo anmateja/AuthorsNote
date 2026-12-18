@@ -34,10 +34,12 @@ app.setAppUserModelId('com.authorsnote.app');
 /** @type {BrowserWindow | null} */
 let win = null;
 /** .nwd paths passed on the command line (e.g. double-clicked in Explorer) not yet handed to the renderer. */
+/** @type {string[]} */
 let pendingOpens = [];
 
 // ---------- single instance + "Open with" ----------
 
+/** @param {string[]} argv */
 const docPathsFrom = (argv) =>
   argv.filter((a) => a.toLowerCase().endsWith(`.${DOC_EXT}`) && existsSync(a)).map((a) => path.resolve(a));
 
@@ -85,6 +87,7 @@ function savedSpellLanguage() {
   }
 }
 
+/** @param {unknown} language */
 function applySpellLanguage(language) {
   const spelling = session.defaultSession;
   spelling.setSpellCheckerLanguages(languagesFor(language, app.getSystemLocale(), spelling.availableSpellCheckerLanguages));
@@ -215,6 +218,7 @@ function askPageToSave() {
 }
 
 /** The document files aren't known to be safe, so closing is up to the writer. */
+/** @param {string} message @param {string} detail */
 async function askBeforeClosing(message, detail) {
   if (!win) return;
   const asking = new AbortController();
@@ -237,6 +241,7 @@ async function askBeforeClosing(message, detail) {
 }
 
 /** The page has finished saving, apart from any documents it names. */
+/** @param {string[] | undefined} unsaved */
 function pageFinishedSaving(unsaved) {
   clearTimeout(closeTimer);
   closeTimer = undefined;
@@ -260,6 +265,7 @@ function approveClose() {
   win?.close();
 }
 
+/** @param {string} channel */
 const send = (channel) => () => win?.webContents.send('menu', channel);
 
 
@@ -295,7 +301,7 @@ function buildMenu() {
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
         { type: 'separator' },
         { role: 'togglefullscreen' },
-        ...(app.isPackaged ? [] : [{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }]),
+        ...(app.isPackaged ? [] : /** @type {Electron.MenuItemConstructorOptions[]} */ ([{ type: 'separator' }, { role: 'reload' }, { role: 'toggleDevTools' }])),
       ],
     },
   ]);
@@ -318,12 +324,30 @@ const defaultDocsDir = () => {
   return !existsSync(next) && existsSync(old) ? old : next;
 };
 
+/** @param {string | null | undefined} dir */
 const dialogDir = (dir) => (dir && existsSync(dir) ? dir : defaultDocsDir());
 
 // ---------- IPC ----------
 
+/**
+ * The window's file API, as the app sees it (src/lib/desktop.ts). The methods below are the ones
+ * that go to the main process by their own name; the update ones are in updates.mjs.
+ * @typedef {import('../src/lib/desktop').DesktopApi} DesktopApi
+ * @typedef {Exclude<keyof DesktopApi, 'platform' | 'getUpdateStatus' | 'checkForUpdates' | 'installUpdate' | `on${string}`>} Channel
+ */
+
+/** Dialogs open over the window, or on their own if it has gone: Electron accepts null here, its types don't. */
+const parent = () => /** @type {BrowserWindow} */ (/** @type {unknown} */ (win));
+
 function registerIpc() {
-  const handle = (channel, fn) => ipcMain.handle(channel, (_e, ...args) => fn(...args));
+  /**
+   * Answers one call from the page. Checked against DesktopApi, so a handler whose arguments
+   * or result differ from what the page expects is a type error.
+   * @template {Channel} K
+   * @param {K} channel
+   * @param {(...args: Parameters<DesktopApi[K]>) => Awaited<ReturnType<DesktopApi[K]>> | ReturnType<DesktopApi[K]>} fn
+   */
+  const handle = (channel, fn) => ipcMain.handle(channel, (_e, ...args) => fn(...(/** @type {Parameters<DesktopApi[K]>} */ (args))));
 
   handle('defaultDocsDir', async () => {
     const dir = defaultDocsDir();
@@ -332,7 +356,7 @@ function registerIpc() {
   });
 
   handle('pickFolder', async (startDir) => {
-    const r = await dialog.showOpenDialog(win, {
+    const r = await dialog.showOpenDialog(parent(), {
       title: 'Choose a folder',
       defaultPath: dialogDir(startDir),
       properties: ['openDirectory', 'createDirectory'],
@@ -341,7 +365,7 @@ function registerIpc() {
   });
 
   handle('openDocDialog', async (startDir) => {
-    const r = await dialog.showOpenDialog(win, {
+    const r = await dialog.showOpenDialog(parent(), {
       title: 'Open document',
       defaultPath: dialogDir(startDir),
       filters: [DOC_FILTER],
@@ -402,7 +426,7 @@ function registerIpc() {
 
   /** Asks which folder to export a project into; only that folder can then be written to. */
   handle('chooseExportFolder', async (startDir) => {
-    const r = await dialog.showOpenDialog(win, {
+    const r = await dialog.showOpenDialog(parent(), {
       title: 'Export project into this folder',
       defaultPath: dialogDir(startDir),
       properties: ['openDirectory', 'createDirectory'],
@@ -419,7 +443,7 @@ function registerIpc() {
   });
 
   handle('saveDocAs', async (startDir, title, data) => {
-    const r = await dialog.showSaveDialog(win, {
+    const r = await dialog.showSaveDialog(parent(), {
       title: 'Save document as',
       defaultPath: path.join(dialogDir(startDir), `${cleanName(title)}.${DOC_EXT}`),
       filters: [DOC_FILTER],
@@ -436,7 +460,7 @@ function registerIpc() {
    * so the extension of the returned path tells the app which format to produce.
    */
   handle('chooseExportPath', async (startDir, title, formats) => {
-    const r = await dialog.showSaveDialog(win, {
+    const r = await dialog.showSaveDialog(parent(), {
       title: 'Export document',
       defaultPath: path.join(dialogDir(startDir), `${cleanName(title)}.${formats[0].ext}`),
       filters: formats.map((f) => ({ name: f.label, extensions: [f.ext] })),
@@ -454,7 +478,7 @@ function registerIpc() {
 
   /** Lets the user pick files to import; returns their names and contents. */
   handle('importDialog', async (startDir, extensions) => {
-    const r = await dialog.showOpenDialog(win, {
+    const r = await dialog.showOpenDialog(parent(), {
       title: 'Import document',
       defaultPath: dialogDir(startDir),
       filters: [{ name: 'Documents', extensions }, { name: 'All files', extensions: ['*'] }],
@@ -483,7 +507,7 @@ function registerIpc() {
 
   /** Metrics backup: asks where to save it, then writes the JSON there. Returns the path or null. */
   handle('saveDataFile', async (startDir, defaultName, text) => {
-    const r = await dialog.showSaveDialog(win, {
+    const r = await dialog.showSaveDialog(parent(), {
       title: 'Export word counts and goals',
       defaultPath: path.join(dialogDir(startDir), defaultName),
       filters: [DATA_FILTER],
@@ -495,7 +519,7 @@ function registerIpc() {
 
   /** Metrics backup: lets the user pick one and returns its path and text, or null. */
   handle('openDataFile', async (startDir) => {
-    const r = await dialog.showOpenDialog(win, {
+    const r = await dialog.showOpenDialog(parent(), {
       title: 'Import word counts and goals',
       defaultPath: dialogDir(startDir),
       filters: [DATA_FILTER, { name: 'All files', extensions: ['*'] }],

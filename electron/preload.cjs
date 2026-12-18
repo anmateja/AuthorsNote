@@ -2,10 +2,12 @@
 // Must be CommonJS: sandboxed preload scripts can't be ES modules.
 const { contextBridge, ipcRenderer } = require('electron');
 
-const call = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
+/** @param {string} channel */
+const call = (channel) => (/** @type {unknown[]} */ ...args) => ipcRenderer.invoke(channel, ...args);
 
-const listen = (channel) => (callback) => {
-  const handler = (_event, value) => callback(value);
+/** @param {string} channel */
+const listen = (channel) => (/** @type {(value: any) => void} */ callback) => {
+  const handler = (/** @type {unknown} */ _event, /** @type {unknown} */ value) => callback(value);
   ipcRenderer.on(channel, handler);
   return () => ipcRenderer.removeListener(channel, handler);
 };

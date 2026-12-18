@@ -23,9 +23,11 @@ export const DICTIONARY_VERSION = '10-2';
  */
 export const NO_DOWNLOADS_URL = 'https://dictionaries.invalid/';
 
+/** @param {string} language */
 export const dictionaryFile = (language) => `${language}-${DICTIONARY_VERSION}.bdic`;
 
 /** Puts the shipped dictionaries where Electron looks, leaving any that are already there and the same. */
+/** @param {string} fromDir @param {string} toDir */
 export async function installDictionaries(fromDir, toDir) {
   await fs.mkdir(toDir, { recursive: true });
   for (const language of SPELL_LANGUAGES) {
@@ -40,8 +42,9 @@ export async function installDictionaries(fromDir, toDir) {
  * What to spell check in: the writer's choice, or else whatever this computer uses. A
  * language with no dictionary here only works if Windows has it, since nothing is downloaded.
  */
+/** @param {unknown} chosen @param {unknown} systemLocale @param {string[]} available */
 export function languagesFor(chosen, systemLocale, available) {
-  if (SPELL_LANGUAGES.includes(chosen)) return [chosen];
+  if (typeof chosen === 'string' && SPELL_LANGUAGES.includes(chosen)) return [chosen];
   const locale = String(systemLocale ?? '');
   if (available.includes(locale)) return [locale];
   const language = locale.split('-')[0];
