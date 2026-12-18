@@ -93,6 +93,8 @@ A document can be open in only one tab at a time, so two tabs can't overwrite ea
 
 ## Backing up and moving your data
 
+How everything is stored, for developers: [docs/DATA-FORMATS.md](docs/DATA-FORMATS.md).
+
 *Settings → Your data* has **Export data** and **Import data**, in both versions.
 
 - **Export data** saves your daily word counts and monthly goals to

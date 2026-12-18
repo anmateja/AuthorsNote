@@ -72,6 +72,8 @@ they only handle the project's own file patterns. npm's automatic fix is a downg
 
 - Documents and word counts must never be lost or changed by accident. Anything that touches how words
   are counted, saved or imported gets the most careful review.
+- Anything that is saved has to keep opening, and newer data must never be damaged by an older copy. If you
+  change a stored format, follow the rules in [docs/DATA-FORMATS.md](docs/DATA-FORMATS.md).
 - The browser and desktop versions share their code, so a change should work in both.
 - Keep the interface keyboard-friendly and readable by screen readers, as the existing parts are.
 
