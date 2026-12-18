@@ -1,7 +1,7 @@
 // File operations for documents and projects. Everything here is plain Node with
 // no Electron imports, so it can be unit-tested against real temporary folders.
 // main.mjs exposes these to the app through IPC.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -68,10 +68,12 @@ const queues = new Map();
 /**
  * @param {string} file
  * @param {string | Uint8Array} data
+ * @param {() => Promise<void>} [before] Runs in the file's turn, just before it's written, so nothing can write in between.
  */
-export function writeAtomic(file, data) {
+export function writeAtomic(file, data, before) {
   const prev = queues.get(file) ?? Promise.resolve();
   const next = prev.catch(() => {}).then(async () => {
+    await before?.();
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomUUID().slice(0, 8)}.tmp`;
     try {
@@ -85,6 +87,65 @@ export function writeAtomic(file, data) {
   queues.set(file, next);
   next.finally(() => { if (queues.get(file) === next) queues.delete(file); }).catch(() => {});
   return next;
+}
+
+/**
+ * Identifies what a document file says, so that a save can tell the file has been changed by
+ * something else since the app read or wrote it. Its content, not its modified time: a backup
+ * or sync tool touching a file doesn't change it.
+ * @param {string} text
+ */
+export const revisionOf = (text) => createHash('sha1').update(text).digest('hex');
+
+/**
+ * Reads a document file, with its revision.
+ * @param {string} file
+ */
+export async function readDocChecked(file) {
+  const text = await fs.readFile(file, 'utf8');
+  return { text, revision: revisionOf(text) };
+}
+
+/** A name for the copy of a document that something else changed, beside it. @param {string} file */
+async function outsideCopyPath(file) {
+  const ext = path.extname(file);
+  const d = new Date();
+  const pad = (/** @type {number} */ n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}${pad(d.getMinutes())}`;
+  const stem = path.join(path.dirname(file), `${path.basename(file, ext)} (outside changes, ${stamp})`);
+  for (let n = 1; ; n++) {
+    const candidate = `${stem}${n > 1 ? ` ${n}` : ''}${ext}`;
+    if (!existsSync(candidate)) return candidate;
+  }
+}
+
+/**
+ * Saves a document, unless the file has been changed by something else since `expected`, the
+ * revision the app last read or wrote. Then what's in the file is kept in a copy beside it
+ * before the app's text replaces it, so neither version is lost. With no `expected` (a document
+ * the app made itself, or a file it hasn't read) it just saves.
+ * @param {string} file
+ * @param {string} data
+ * @param {string | null | undefined} expected
+ * @returns {Promise<{ revision: string, keptCopy?: string }>}
+ */
+export async function writeDocChecked(file, data, expected) {
+  /** @type {string | undefined} */
+  let keptCopy;
+  await writeAtomic(file, data, async () => {
+    if (!expected) return;
+    /** @type {string | null} */
+    let current = null;
+    try {
+      current = await fs.readFile(file, 'utf8');
+    } catch (e) {
+      if (errCode(e) !== 'ENOENT') throw e;
+    }
+    if (current === null || current === data || revisionOf(current) === expected) return;
+    keptCopy = await outsideCopyPath(file);
+    await writeAndSync(keptCopy, current);
+  });
+  return { revision: revisionOf(data), keptCopy };
 }
 
 /** @param {string} file */

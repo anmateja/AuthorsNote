@@ -44,7 +44,7 @@ function logWords(doc: WritingDoc, credit: number): Record<string, DocLog> {
 
 /** Stores a document: the list entry in localStorage, and (desktop) the content in its file. */
 export function putDoc(doc: WritingDoc, extra: Partial<AppState> = {}, { saveFile = true } = {}) {
-  const { status: _status, unreadable: _unreadable, ...stored } = doc;
+  const { status: _status, unreadable: _unreadable, revision: _revision, ...stored } = doc;
   const written = write(DOC_PREFIX + doc.id, doc.filePath ? { ...stored, content: undefined } : stored);
   setState({ docs: { ...state.docs, [doc.id]: doc }, ...extra });
   if (!doc.filePath) setSaveState(doc.id, written ? 'saved' : 'failed');
@@ -108,7 +108,10 @@ export async function saveDir(projectId?: string | null): Promise<string> {
  * Opening isn't writing, so no words are credited.
  */
 export function readDocFile(path: string) {
-  return enqueueFileTask(async () => parseDoc(await desktop!.readDoc(path)));
+  return enqueueFileTask(async () => {
+    const { text, revision } = await desktop!.readDoc(path);
+    return { ...parseDoc(text), revision };
+  });
 }
 
 /** What a document becomes once its file has been read. */
@@ -244,7 +247,7 @@ export const documentActions = {
       return path;
     });
     if (!filePath) return null;
-    assignProject(id, projectForPath(filePath), { filePath, autoNamed: false, status: 'ready' });
+    assignProject(id, projectForPath(filePath), { filePath, autoNamed: false, status: 'ready', revision: undefined });
     updateSettings({ lastDir: dirName(filePath) });
     return filePath;
   },

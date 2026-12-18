@@ -15,8 +15,13 @@ export interface DesktopApi {
   defaultDocsDir(): Promise<string>;
   pickFolder(startDir?: string | null): Promise<string | null>;
   openDocDialog(startDir?: string | null): Promise<string[]>;
-  readDoc(path: string): Promise<string>;
-  writeDoc(path: string, data: string): Promise<void>;
+  /** The file's text, and its revision, which a later save gives back to show what it was based on. */
+  readDoc(path: string): Promise<{ text: string; revision: string }>;
+  /**
+   * Saves a document. If the file has changed since `expectedRevision` (something else wrote to it),
+   * what was there is kept in `keptCopy`, beside it, before the text replaces it.
+   */
+  writeDoc(path: string, data: string, expectedRevision?: string | null): Promise<{ revision: string; keptCopy?: string }>;
   createDoc(dir: string, title: string, data: string): Promise<string>;
   renameDoc(path: string, title: string): Promise<string>;
   /** Version history, kept in a folder beside the document. Null if it has none. */

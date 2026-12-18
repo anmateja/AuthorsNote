@@ -30,6 +30,11 @@ export interface WritingDoc {
   updatedAt: number;
   /** Desktop only: the file holding this document. */
   filePath?: string;
+  /**
+   * Desktop only: what the file said when the app last read or wrote it (see revisionOf in
+   * electron/files.mjs). A save gives it back, so a change made by something else isn't overwritten unawares.
+   */
+  revision?: string;
   /** Desktop only: the file name was chosen by the app, so it follows the title when renamed. */
   autoNamed?: boolean;
   status?: DocStatus;
@@ -128,6 +133,8 @@ export interface AppState {
   storageAtRisk: boolean;
   /** What couldn't be read from storage and was set aside, in words, for the writer. */
   recoveredData: string[];
+  /** Desktop: what happened to files that something else changed, in words, for the writer. */
+  fileNotices: string[];
 }
 
 export const DEFAULT_GOAL = 50000;
@@ -150,7 +157,7 @@ export const DEFAULT_SETTINGS: Settings = {
  */
 const emptyState = (): AppState => ({
   docs: {}, projects: {}, docLog: {}, daily: {}, settings: DEFAULT_SETTINGS,
-  storageError: null, storageAtRisk: false, recoveredData: [],
+  storageError: null, storageAtRisk: false, recoveredData: [], fileNotices: [],
 });
 
 /**

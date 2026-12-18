@@ -169,6 +169,7 @@ export function load(): AppState {
     storageError: null,
     storageAtRisk: false,
     recoveredData: [...setAsideData],
+    fileNotices: [],
   };
 }
 
