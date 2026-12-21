@@ -65,10 +65,13 @@ those are what the installer packages. Add new libraries accordingly.
 So `npm audit --omit=dev` skips nearly everything: use plain `npm audit`. It runs every night, and fails on
 anything rated high or critical.
 
-It currently reports 11 moderate issues, all in `glob` and `minimatch` as used by `electron-builder` when
-building the installer, and in the packages that depend on them. None of them are in what the app ships, and
-they only handle the project's own file patterns. npm's automatic fix is a downgrade to `electron-builder`
-25, so they're being left until `electron-builder` updates them. Check for new ones when this list changes.
+It currently reports 8 moderate issues, in `minimatch` as used by `electron-builder` when building the
+installer, and in `semver` as used by `electron-builder` and `electron-updater`, plus the packages that depend
+on them. None of them are in what the app ships, and they only handle the project's own file patterns and
+version strings. npm's automatic fix is a downgrade to `electron-builder` 25 and `electron-updater` 6.6, so
+they're being left until those packages update them. `plist` was rated high (a recursion problem in its binary
+parser, used only for macOS packaging), so `package.json` overrides it to version 6. Check for new ones when
+this list changes.
 
 ## What I look for
 
