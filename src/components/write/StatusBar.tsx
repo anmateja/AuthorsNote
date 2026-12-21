@@ -1,7 +1,7 @@
 import { useEditorState, type Editor } from '@tiptap/react';
 import { SprintControl } from '../SprintControl';
 import { countWords } from '../../lib/wordcount';
-import { goalFor, owedCredit, useAppStore } from '../../lib/store';
+import { goalFor, useAppStore } from '../../lib/store';
 import { useStore, type Store } from '../../lib/createStore';
 import { daysInMonth, fmtNum, todayKey } from '../../lib/dates';
 
@@ -16,8 +16,6 @@ export function StatusBar({ title, editor, live }: { title: string | null; edito
   const words = useStore(live, (s) => s.words);
   const pending = useStore(live, (s) => s.pending);
   const saved = useAppStore((s) => s.daily[todayKey()] ?? 0);
-  // Words in text that is still being saved count already.
-  const owed = useStore(owedCredit, (s) => s.total);
   const settings = useAppStore((s) => s.settings);
   // Words in the current selection, or null when nothing is selected.
   const selectedWords = useEditorState({
@@ -29,7 +27,7 @@ export function StatusBar({ title, editor, live }: { title: string | null; edito
     },
   });
   // Show today's total including credit not yet saved.
-  const todayWords = Math.max(0, saved + owed + pending);
+  const todayWords = Math.max(0, saved + pending);
   // oxlint-disable-next-line react/purity -- "today" has to be worked out afresh, or the page goes stale overnight.
   const target = Math.ceil(goalFor(settings) / daysInMonth(new Date()));
 
