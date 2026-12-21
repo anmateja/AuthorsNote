@@ -80,8 +80,8 @@ export function useAutosave(docId: string, initialWords: number) {
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
       if (timer.current !== undefined) flush();
-      // Has the browser ask before leaving. The desktop app asks in its own way, and this would stop it closing.
-      if (!desktop && getSaveState(docId) === 'failed') e.preventDefault();
+      // Has the browser ask before leaving, if the text isn't safely stored. The desktop app asks in its own way, and this would stop it closing.
+      if (!desktop && getSaveState(docId) !== 'saved') e.preventDefault();
     };
     window.addEventListener('beforeunload', onUnload);
     return () => window.removeEventListener('beforeunload', onUnload);

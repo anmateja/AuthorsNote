@@ -8,7 +8,8 @@ import { todayKey, type DayKey } from '../dates';
 import { desktop, dirName, parseDoc, serializeDoc } from '../desktop';
 import { errorText, newId, setState, state, type AppState, type DocLog, type WritingDoc } from './state';
 import { reportProblem, resolveProblem } from './problems';
-import { DAILY_KEY, DOC_LOG_KEY, DOC_PREFIX, readDaily, readDocEntry, readDocLog, write } from './persistence';
+import { DAILY_KEY, DOC_LOG_KEY, DOC_PREFIX, readDaily, readDocEntry, readDocLog, write, writeListEntry } from './persistence';
+import { contentStore, contentStoreTried, startContentStore } from './content';
 import { enqueueFileTask, getSaveState, onDocSaved, scheduleFileSave, setSaveState } from './fileQueue';
 import { updateSettings } from './settings';
 import { deleteHistory, keepForProjectVersions } from './history';
@@ -92,13 +93,28 @@ function logWords(doc: WritingDoc, credit: number): Record<string, DocLog> {
 
 // ---------- storing documents ----------
 
-/** Stores a document: the list entry in localStorage, and (desktop) the content in its file. */
+/**
+ * Stores a document: the list entry in localStorage, and the content in its file (desktop) or in
+ * IndexedDB (browser, where there is any). `saveFile: false` is for a change that leaves the text alone.
+ */
 export function putDoc(doc: WritingDoc, extra: Partial<AppState> = {}, { saveFile = true } = {}) {
-  const { status: _status, unreadable: _unreadable, revision: _revision, ...stored } = doc;
-  const written = write(DOC_PREFIX + doc.id, doc.filePath ? { ...stored, content: undefined } : stored);
+  if (doc.filePath) {
+    writeListEntry(doc);
+    setState({ docs: { ...state.docs, [doc.id]: doc }, ...extra });
+    if (saveFile) scheduleFileSave(doc.id);
+    return;
+  }
+  if (doc.contentStore) {
+    // The entry is written by the save, after the text. Without a save, only the entry is, and
+    // a document that hasn't been read yet has no text to save.
+    setState({ docs: { ...state.docs, [doc.id]: doc }, ...extra });
+    if (saveFile && doc.status === 'ready') scheduleFileSave(doc.id);
+    else writeListEntry(doc);
+    return;
+  }
+  const written = writeListEntry(doc);
   setState({ docs: { ...state.docs, [doc.id]: doc }, ...extra });
-  if (!doc.filePath) setSaveState(doc.id, written ? 'saved' : 'failed');
-  else if (saveFile) scheduleFileSave(doc.id);
+  setSaveState(doc.id, written ? 'saved' : 'failed');
 }
 
 export function updateDoc(id: string, patch: Partial<WritingDoc>, opts?: { saveFile?: boolean }) {
@@ -109,9 +125,13 @@ export function updateDoc(id: string, patch: Partial<WritingDoc>, opts?: { saveF
 /** Drops a document from the list (and storage). Its words stay credited to the days they were written. */
 export function forgetDoc(id: string) {
   const docs = { ...state.docs };
+  const doc = docs[id];
   delete docs[id];
   write(DOC_PREFIX + id, null);
   setState({ docs });
+  // In its turn, so a save of its text still waiting can't bring it back.
+  const text = contentStore();
+  if (doc?.contentStore && text) void enqueueFileTask(() => text.remove(id)).catch(() => {});
   setSaveState(id, 'saved');
   resolveProblem('save', id);
   if (state.settings.lastEditedId === id) updateSettings({ lastEditedId: null });
@@ -183,6 +203,33 @@ export async function warnIfHistoryLeftBehind(doc: WritingDoc, oldPath: string, 
   }
 }
 
+/**
+ * Browser: reads a document's text from IndexedDB and puts it in the document, which is `entry`
+ * with whatever it says now. Not if the writer changed the text in the meantime, as that's newer.
+ * Gives whether it was read. If it wasn't, a document that's still not ready is marked as unreadable.
+ */
+export async function loadContent(id: string, entry: WritingDoc): Promise<boolean> {
+  const editedAt = state.docs[id]?.updatedAt;
+  let content: WritingDoc['content'] | null = null;
+  let problem = "Its text isn't in this browser's storage.";
+  try {
+    // One that didn't work when the app started may now, so try it again.
+    const text = contentStore() ?? ((await startContentStore()) ? contentStore() : null);
+    if (!text) problem = "This browser can't read the stored text of documents (it may be a private window).";
+    else content = await text.get(id);
+  } catch (e) {
+    problem = errorText(e);
+  }
+  const now = state.docs[id];
+  if (!now || now.updatedAt !== editedAt) return !!content;
+  if (content) {
+    setState({ docs: { ...state.docs, [id]: { ...entry, content, status: 'ready', unreadable: undefined } } });
+  } else if (now?.status !== 'ready') {
+    setState({ docs: { ...state.docs, [id]: { ...entry, content: EMPTY_DOC, status: 'missing', unreadable: problem } } });
+  }
+  return !!content;
+}
+
 // ---------- actions ----------
 
 export const documentActions = {
@@ -191,14 +238,17 @@ export const documentActions = {
     title = 'Untitled document', content: JSONContent = EMPTY_DOC, wordCount = 0, projectId: string | null = null,
   ): Promise<string> {
     const now = Date.now();
+    await contentStoreTried();
     const doc: WritingDoc = {
       id: newId(), title, content, wordCount, createdAt: now, updatedAt: now, status: 'ready', projectId,
+      ...(contentStore() && { contentStore: 'idb' as const }),
     };
     if (desktop) {
       doc.filePath = await desktop.createDoc(await saveDir(projectId), title, serializeDoc(doc));
       doc.autoNamed = true;
     }
-    putDoc(doc, {}, { saveFile: false });
+    // A desktop file has just been written. A browser document's text is yet to be.
+    putDoc(doc, {}, { saveFile: !desktop });
     updateSettings({ lastEditedId: doc.id });
     return doc.id;
   },
@@ -324,11 +374,19 @@ export const documentActions = {
     if (state.docs[id]?.updatedAt === editedAt) assignProject(id, projectForPath(path), readFromFile(file));
   },
 
-  /** Browser: picks up the latest stored copy of a document, which another tab may have just saved. */
-  refreshDoc(id: string) {
+  /**
+   * Browser: picks up the latest stored copy of a document, which another tab may have just
+   * saved, or tries again to read one that couldn't be. Waits until it has.
+   */
+  async refreshDoc(id: string) {
     if (desktop) return;
-    const doc = readDocEntry(DOC_PREFIX + id);
-    if (doc) setState({ docs: { ...state.docs, [id]: doc } });
+    const entry = readDocEntry(DOC_PREFIX + id);
+    if (!entry) return;
+    if (entry.contentStore !== 'idb') {
+      setState({ docs: { ...state.docs, [id]: entry } });
+      return;
+    }
+    await loadContent(id, entry);
   },
 
   /** Desktop: points a document whose file has moved at its new location. */

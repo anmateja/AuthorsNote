@@ -14,8 +14,8 @@ The app is written so that old data always opens and newer data is never damaged
 
 | What | Browser app | Desktop app |
 | --- | --- | --- |
-| Document text | `authorsnote:doc:<id>` in localStorage | A `.an` file (`.nwd` if it was made before the rename) |
-| Document list entry | The same record | `authorsnote:doc:<id>` in localStorage, without the text |
+| Document text | IndexedDB, `authorsnote-documents` (or in `authorsnote:doc:<id>` where the browser has no IndexedDB, or for a document not moved yet) | A `.an` file (`.nwd` if it was made before the rename) |
+| Document list entry | `authorsnote:doc:<id>` in localStorage, without the text | `authorsnote:doc:<id>` in localStorage, without the text |
 | Projects | `authorsnote:project:<id>` in localStorage | A folder with `project.json`, and its document files |
 | Word counts and settings | localStorage | localStorage |
 | Version history | IndexedDB | A `.history` folder beside each document file |
@@ -166,7 +166,7 @@ Every key starts with `authorsnote:`. (Before the rename it was `nanowriter:`; s
 
 | Key | Holds |
 | --- | --- |
-| `authorsnote:doc:<id>` | A document: `id`, `title`, `content`, `wordCount`, `createdAt`, `updatedAt`, and optionally `projectId`, `sceneMarker`, `historyId`. On the desktop `content` is left out, and `filePath` and `autoNamed` are added. |
+| `authorsnote:doc:<id>` | A document: `id`, `title`, `wordCount`, `createdAt`, `updatedAt`, and optionally `projectId`, `sceneMarker`, `historyId`. `content` is here too only in a document not moved to IndexedDB (see below). In the browser's IndexedDB `contentStore` is `"idb"`. On the desktop `content` is left out, and `filePath` and `autoNamed` are added. |
 | `authorsnote:project:<id>` | A project: `id`, `name`, `description`, `goals`, `createdAt`, and on the desktop `dirPath`. |
 | `authorsnote:daily` | Net words credited per day: `{ "YYYY-MM-DD": number }`. |
 | `authorsnote:doclog` | Words credited per document per day: `{ <docId>: { projectId, days: { "YYYY-MM-DD": number } } }`. This is what project metrics add up. |
@@ -177,9 +177,13 @@ Every key starts with `authorsnote:`. (Before the rename it was `nanowriter:`; s
 
 **Settings** (`Settings` in `src/lib/store/state.ts`): `goals`, `countSince`, `lastEditedId`, `weekStartsOn`, `defaultSaveDir`, `lastDir`, `theme`, `customFormats`, `chatTipHidden`, `storageWarningHidden`, `splitRatio`, `splitSide`, `typewriterMode`, `sprintMinutes` and `spellLanguage`. Each is checked and defaulted on load (`loadSettings`), so a missing or out-of-range value is repaired, not an error. A custom format is checked field by field against the limits in `src/lib/customFormat.ts`.
 
-A browser's localStorage is about 5 MB, which is why long documents will eventually need to move to IndexedDB. If that happens, the move must leave the old keys until the new copy has been read back correctly.
+A browser's localStorage is about 5 MB, which is why document text is in IndexedDB. A document stored the old way, with `content` in its entry, is moved at startup: the text is put in IndexedDB, read back and compared, and only then does the entry lose its `content` and gain `contentStore: "idb"`. An older version of the app can't read an entry without its `content` and sets it aside, so don't go back to one after documents have moved.
 
-## Browser: IndexedDB
+## Browser: IndexedDB, documents
+
+Database `authorsnote-documents`, version 1, made by `src/lib/docStore.ts`. One object store, `content`, holds each document's text (the editor's JSON) under the document's `id`. The list entry in localStorage says which documents have text here. A key that starts with a NUL character is the app's own test that the store works, and is removed at once.
+
+## Browser: IndexedDB, versions
 
 Database `authorsnote-versions`, currently at database version 2. `src/lib/versionStore.ts` creates it.
 

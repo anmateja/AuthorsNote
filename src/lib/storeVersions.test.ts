@@ -59,6 +59,7 @@ describe('when the browser refuses to keep the data', () => {
     const id = await doc();
     await store.actions.saveRecoveryPoint(id, 'First');
     store = await freshStore();
+    await vi.waitFor(() => expect(store.getState().docs[id].status).toBe('ready'));
     persist.mockClear();
     persist.mockResolvedValueOnce(false);
     expect(await store.actions.saveRecoveryPoint(id, 'Same text')).toBeNull();

@@ -42,6 +42,18 @@ export function CantOpen({ doc }: { doc: WritingDoc }) {
 export function MissingFile({ doc }: { doc: WritingDoc }) {
   const navigate = useNavigate();
   const report = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
+  if (!doc.filePath) {
+    // The browser app, where the text is in the browser's storage.
+    return (
+      <MessageCard title={`Can't open "${doc.title}"`}>
+        <p className="muted">Its text couldn't be read from this browser's storage. Nothing has been changed or deleted.</p>
+        {doc.unreadable && <p className="muted">{doc.unreadable}</p>}
+        <div className="setting-actions">
+          <button className="btn primary" onClick={() => actions.refreshDoc(doc.id).catch(report)}>Try again</button>
+        </div>
+      </MessageCard>
+    );
+  }
   if (doc.unreadable) {
     return (
       <MessageCard title={`Can't open "${doc.title}"`}>

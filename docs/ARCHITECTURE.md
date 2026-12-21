@@ -6,7 +6,7 @@ How AuthorsNote fits together, for someone about to change it. For what is store
 
 AuthorsNote is one React app that runs two ways from the same code:
 
-- **In a browser.** A static site. Everything is stored in the browser: documents and word counts in localStorage, version history in IndexedDB.
+- **In a browser.** A static site. Everything is stored in the browser: each document's text and the version history in IndexedDB, and the document list and word counts in localStorage.
 - **As a Windows desktop app.** The same app inside Electron. Each document is its own file on disk, and the app reaches the disk through a small file API.
 
 The code asks one question to tell them apart: is `window.desktop` there? `src/lib/desktop.ts` exports `desktop` (the file API, or `undefined` in a browser) and `isDesktop`. Nothing else is different, so a change to a page, the editor or the store works in both. That's a rule of the project: if you add a feature, check it in both.
@@ -17,7 +17,7 @@ flowchart LR
     UI["Pages and components"] --> Store["Store: state and actions"]
     UI --> Editor["TipTap editor"]
     Store --> LS["localStorage"]
-    Store --> IDB["IndexedDB (versions)"]
+    Store --> IDB["IndexedDB (document text, versions)"]
     Store -. "desktop only" .-> API["window.desktop"]
   end
   subgraph Main["Electron main process"]
@@ -54,7 +54,8 @@ The store holds the app's state and the actions that change it. It's in `src/lib
 | --- | --- |
 | `state.ts` | The shape of the state, its defaults, `setState`, and `useAppStore(selector)` for components. Reads and writes nothing. |
 | `persistence.ts` | Reading and writing localStorage. Checks what it reads, and sets aside anything it can't understand. |
-| `fileQueue.ts` | The desktop file queue, each document's save state, and `saveEverything()`. |
+| `content.ts` | Whether the browser's IndexedDB document store works. Tried once at startup with something small. |
+| `fileQueue.ts` | The save queue (desktop files, browser IndexedDB), each document's save state, and `saveEverything()`. |
 | `documents.ts` | Creating, opening, saving, renaming and deleting documents, and crediting words. |
 | `versions.ts` | Saved versions, recovery points, restoring, and project versions. |
 | `history.ts` | Which version store is in use (IndexedDB or the desktop sidecar folders). |
@@ -71,7 +72,8 @@ Small pieces of state that aren't the app's main state (the word sprint, the upd
 
 Where a document's text goes depends on the platform. Everything above storage is the same.
 
-- **Browser.** `putDoc` writes the whole document to `authorsnote:doc:<id>` in localStorage, synchronously. If that fails (full storage, say), the writer is told and the document is marked as not saved.
+- **Browser.** The text is in IndexedDB (`src/lib/docStore.ts`) and the list entry, without the text, in `authorsnote:doc:<id>` in localStorage, marked `contentStore: 'idb'`. `putDoc` puts a save on the same queue as the desktop's. The queued task writes the text first and the list entry after it, so an entry never points at nothing. At startup these documents are `loading` until `initBrowser` has read their text, as on the desktop. If IndexedDB doesn't work (some private windows), new documents keep their whole record in localStorage, written by `putDoc` synchronously as the app always did, and a document whose text is already in IndexedDB is marked unreadable, never shown empty.
+- **Moving from localStorage.** A document stored the old way, with its text in localStorage, is moved at startup (`migrateToIndexedDb`). The text is put in IndexedDB and read back, and only if it matches does the entry lose its text. If it can't be stored, or the writer typed meanwhile, nothing is removed: it's tried again, or at the next start.
 - **Desktop.** `putDoc` writes only the list entry to localStorage (no text), and `scheduleFileSave` puts a file write on the **file queue**. The text is in the document's file.
 
 ### The file queue
@@ -113,11 +115,11 @@ Step by step (`src/components/write/useAutosave.ts`, `src/lib/store/documents.ts
 1. **The editor changes.** Each ProseMirror transaction goes to `track`. `CreditTracker` (`src/lib/credit.ts`) works out how many words the change earned or lost, following undo and redo, and the live count store updates, which only the status bar reads. This is why typing doesn't redraw the whole editor page.
 2. **The save timer.** `edited` starts a 400 ms timer, restarted by each change. Typing continuously doesn't save until a pause. The timer also fires early when the writer navigates away, closes the window, or something else asks to save now (`flush`).
 3. **Into the store.** `flush` calls `actions.saveContent` with the document's JSON, its word count and the credit earned since the last save. A loss can't take today's total below zero. Today's total (`authorsnote:daily`) and the document's log (`authorsnote:doclog`) are updated from what's in storage, not from memory, because another tab may have added to them.
-4. **Stored.** `putDoc` updates the in-memory state, so the interface changes at once, and writes. In a browser that's the whole document to localStorage. On the desktop it's the list entry to localStorage, and a file save is put on the queue.
+4. **Stored.** `putDoc` updates the in-memory state, so the interface changes at once, and writes. On the desktop that's the list entry to localStorage, and a file save is put on the queue. In a browser the save is put on the queue (the text to IndexedDB, then the list entry), unless IndexedDB isn't there, when the whole document goes to localStorage at once.
 5. **The write.** The queued task calls `window.desktop.writeDoc`. `preload.cjs` sends it over IPC, `main.mjs` checks the path is a document path and calls `writeAtomic`, which writes a temporary file beside the document and renames it into place, retrying briefly if Windows (antivirus, say) is holding the file.
 6. **The result.** The save state becomes `saved`, or `failed` with the reason, which shows in the status label and in a banner. A failed save is tried again by `saveEverything` before the window closes.
 
-In a browser, steps 5 and 6 don't exist: step 4's localStorage write is the whole save, and its success or failure sets the state at once.
+In a browser, step 5 is a write to IndexedDB, not a file, and the save states mean the same. A browser without IndexedDB has no steps 5 and 6: the localStorage write in step 4 is the whole save, and its success or failure sets the state at once. The browser also asks before a tab closes while a save hasn't finished.
 
 ## The desktop file API
 

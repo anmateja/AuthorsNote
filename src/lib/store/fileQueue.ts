@@ -5,6 +5,8 @@ import { useSyncExternalStore } from 'react';
 import { desktop, fileName, serializeDoc } from '../desktop';
 import { errorText, setState, state, type SaveState } from './state';
 import { reportProblem, resolveProblem } from './problems';
+import { writeListEntry } from './persistence';
+import { contentStore } from './content';
 
 /**
  * File operations run one at a time, in order, across all documents and projects,
@@ -55,7 +57,8 @@ export function enqueueFileTask<T>(task: () => Promise<T>): Promise<T> {
 }
 
 export function scheduleFileSave(id: string) {
-  if (!desktop) return;
+  // Desktop: the document's file. Browser: its text in IndexedDB, if the browser has it.
+  if (!desktop && !contentStore()) return;
   setSaveState(id, 'saving');
   if (saveQueued.has(id)) return;
   saveQueued.add(id);
@@ -68,7 +71,15 @@ export function scheduleFileSave(id: string) {
   enqueueFileTask(async () => {
     saveQueued.delete(id);
     const doc = state.docs[id];
-    if (doc?.filePath && doc.status === 'ready') {
+    if (!desktop) {
+      if (doc?.contentStore === 'idb' && doc.status === 'ready') {
+        // The text first, then the entry that points at it, so an entry never points at nothing.
+        await contentStore()!.put(id, doc.content);
+        const latest = state.docs[id];
+        if (latest && !writeListEntry(latest)) throw new Error('Browser storage is full.');
+        resolveProblem('save', id);
+      }
+    } else if (doc?.filePath && doc.status === 'ready') {
       const { revision, keptCopy } = await desktop!.writeDoc(doc.filePath, serializeDoc(doc), doc.revision);
       const now = state.docs[id];
       if (now) setState({ docs: { ...state.docs, [id]: { ...now, revision } } });
