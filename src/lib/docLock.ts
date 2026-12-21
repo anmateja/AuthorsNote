@@ -32,9 +32,9 @@ export function useDocLock(id: string): DocLock {
       if (stop.signal.aborted) return undefined;
       if (free) return hold();
       setLock('elsewhere');
-      void navigator.locks.request(name, { signal: stop.signal }, () => {
-        // The other tab's last save may be newer than the last this tab heard about.
-        actions.refreshDoc(id);
+      void navigator.locks.request(name, { signal: stop.signal }, async () => {
+        // The other tab's last save may be newer than the last this tab heard about. It's read before the editor opens.
+        await actions.refreshDoc(id).catch(() => {});
         return hold();
       }).catch(fail);
       return undefined;

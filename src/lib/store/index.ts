@@ -11,13 +11,15 @@
 import { desktop, parseProject, serializeDoc, serializeProject } from '../desktop';
 import { errorText, setState, state } from './state';
 import { reportProblem } from './problems';
+import { getSaveState } from './fileQueue';
 import {
   DAILY_KEY, DOC_LOG_KEY, DOC_PREFIX, load, loadSettings, PROJECT_PREFIX, readDaily, readDocEntry, readDocLog, readProjectEntry,
   SETTINGS_KEY, startReporting,
 } from './persistence';
 import {
-  addDocFromFile, assignProject, documentActions, projectForPath, readDocFile, readFromFile, samePath, saveDir, updateDoc,
+  addDocFromFile, assignProject, documentActions, loadContent, projectForPath, putDoc, readDocFile, readFromFile, samePath, saveDir, updateDoc,
 } from './documents';
+import { contentStore, startContentStore } from './content';
 import { versionActions } from './versions';
 import { projectActions, updateProject } from './projects';
 import { composeActions } from './compose';
@@ -81,6 +83,40 @@ async function initDesktop() {
 }
 
 /**
+ * Browser startup: reads each document's text from IndexedDB, and moves the text of documents
+ * stored the old way, in localStorage, into it. Nothing is deleted before the new copy has been
+ * read back: a document's text leaves its localStorage entry only then.
+ */
+async function initBrowser() {
+  const works = await startContentStore();
+  // Where it doesn't, these are marked as unreadable and left as they are, rather than seeming to be empty.
+  await Promise.all(Object.values(state.docs).filter((d) => d.contentStore === 'idb' && d.status === 'loading').map((d) => loadContent(d.id, d)));
+  if (works) await migrateToIndexedDb(); // Otherwise the text stays in localStorage, as it always was.
+}
+
+async function migrateToIndexedDb() {
+  const text = contentStore();
+  if (!text) return;
+  for (const id of Object.keys(state.docs)) {
+    // Again if the writer types while it's being copied, as they've changed what must be copied.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const doc = state.docs[id];
+      if (!doc || doc.contentStore || doc.filePath || doc.status !== 'ready') break;
+      const { content, updatedAt } = doc;
+      try {
+        await text.put(id, content);
+        if (JSON.stringify(await text.get(id)) !== JSON.stringify(content)) throw new Error('It did not read back the same.');
+      } catch {
+        break; // It stays where it is, and is tried again the next time the app starts.
+      }
+      if (state.docs[id]?.updatedAt !== updatedAt) continue;
+      putDoc({ ...state.docs[id], contentStore: 'idb' }, {}, { saveFile: false });
+      break;
+    }
+  }
+}
+
+/**
  * Another tab of the browser app changed the storage they share. This tab catches up, so
  * that it doesn't show old figures, or write them back. (Two tabs can't edit one document:
  * see docLock.ts.) The desktop app only ever runs once.
@@ -98,9 +134,12 @@ function onOtherTabChange(e: StorageEvent) {
     if (newTheme) applyTheme(settings.theme);
   } else if (key.startsWith(DOC_PREFIX)) {
     const id = key.slice(DOC_PREFIX.length);
-    const { [id]: _old, ...docs } = state.docs;
+    const { [id]: old, ...docs } = state.docs;
     const doc = readDocEntry(key);
-    setState({ docs: doc ? { ...state.docs, [id]: doc } : docs });
+    // The text may be in IndexedDB, where nothing says it's changed. What this tab has stays until it's read.
+    const merged = doc && old && doc.contentStore === 'idb' ? { ...doc, content: old.content, status: old.status } : doc;
+    setState({ docs: merged ? { ...state.docs, [id]: merged } : docs });
+    if (merged?.contentStore === 'idb' && getSaveState(id) === 'saved') void loadContent(id, merged);
   } else if (key.startsWith(PROJECT_PREFIX)) {
     const id = key.slice(PROJECT_PREFIX.length);
     const { [id]: _old, ...projects } = state.projects;
@@ -123,7 +162,10 @@ export function initStore() {
   startReporting();
   applyTheme(state.settings.theme);
   if (desktop) void initDesktop();
-  else window.addEventListener('storage', onOtherTabChange);
+  else {
+    window.addEventListener('storage', onOtherTabChange);
+    void initBrowser();
+  }
 }
 
 // ---------- actions ----------

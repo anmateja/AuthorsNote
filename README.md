@@ -3,7 +3,7 @@
 A NaNoWriMo writing app: a word processor that tracks how many words you write each day.
 Built with Vite, React and TypeScript. The same code runs in two ways:
 
-- **In a browser:** documents and word counts are stored in the browser's localStorage, so no server is needed.
+- **In a browser:** documents are stored in the browser's IndexedDB, and the document list and word counts in its localStorage, so no server is needed.
 - **As a Windows desktop app** (Electron): each document is an `.an` file on your computer.
 
 ## Run it
@@ -133,8 +133,7 @@ A project groups documents, with its own name, description and monthly goals.
 **How they're stored.** On the desktop a project is a folder (in your default save folder) holding `project.json`
 (name, description, goals) and the project's document files. Moving a document in or out moves its file, renaming
 the project renames the folder, and a document file copied into the folder appears in the project at the next start.
-*Open project* adds an existing project folder. In the browser, projects are stored with everything else in
-localStorage.
+*Open project* adds an existing project folder. In the browser, projects are stored in localStorage.
 
 **How project word counts work.** The app logs each document's words per day, and a project's figures add up
 the logs of its documents, so moving a document moves its history. Words written before this feature existed
@@ -293,10 +292,12 @@ For how the parts fit together, with a keystroke followed to the disk, see [docs
   - `settings.ts`: the settings actions, the colour theme, and the notices about stored data
   - `state.ts`: the state's shape, defaults and subscriptions
   - `persistence.ts`: localStorage, setting aside stored data that can't be read, and asking the browser to keep it
+  - `content.ts`: whether the browser's IndexedDB can hold document text, tried as the app starts
   - `fileQueue.ts`: the desktop file queue, save states and saving before closing
 - `src/lib/wordcount.ts`: word counting, using the definition of a word in `electron/words.mjs`
 - `src/lib/versions.ts`: version history's records, snapshots and how an entry describes itself
 - `src/lib/versionStore.ts`: where versions are kept (IndexedDB, or a folder beside the document)
+- `src/lib/docStore.ts`: where the browser app keeps each document's text (IndexedDB)
 - `src/lib/projectVersions.ts`: what a project version records, and working out what restoring one would do
 - `src/components/ProjectVersions.tsx`: the Project versions section of a project's page, and its restore preview
 - `src/lib/align.ts`: matches the passages of two drafts for composing, including rewrites, joins, splits and moves, and builds the result of the writer's choices (run in `src/lib/align.worker.ts`)
@@ -324,5 +325,6 @@ For how the parts fit together, with a keystroke followed to the disk, see [docs
 
 ## Notes
 
-localStorage usually holds about 5 MB per site, which is several full-length novels, but it's tied to one browser.
-Export regularly as a backup. If storage fills up, a red banner appears.
+Browser storage is tied to one browser, so export regularly as a backup. Document text is in IndexedDB, which can hold far
+more than the roughly 5 MB of localStorage, where the list of documents and the word counts are. A browser that won't
+allow IndexedDB (some private windows) keeps the text in localStorage instead. If storage fills up, a red banner appears.

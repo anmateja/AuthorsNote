@@ -45,9 +45,9 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 const isDayCounts = (value: unknown) => isPlainObject(value) && Object.values(value).every(Number.isFinite);
 const isDocLog = (value: unknown) => isPlainObject(value) && Object.values(value).every((entry) => isPlainObject(entry) && isDayCounts(entry.days));
 const hasId = (value: unknown): value is Record<string, unknown> => isPlainObject(value) && typeof value.id === 'string' && !!value.id;
-/** A desktop list entry has no content, as that's in its file. Anything else without a document in it has lost its text. */
+/** A list entry has no content when that's in a file (desktop) or in IndexedDB (browser). Anything else without a document in it has lost its text. */
 const isStoredDoc = (value: unknown) =>
-  hasId(value) && (typeof value.filePath === 'string' || (isPlainObject(value.content) && value.content.type === 'doc'));
+  hasId(value) && (typeof value.filePath === 'string' || value.contentStore === 'idb' || (isPlainObject(value.content) && value.content.type === 'doc'));
 
 /** What's been set aside since the writer last closed the notice. */
 const setAsideData = new Set<string>();
@@ -105,8 +105,8 @@ export const readDocLog = () => readStored<Record<string, DocLog>>(DOC_LOG_KEY, 
 export function readDocEntry(key: string): WritingDoc | null {
   const doc = readStored<WritingDoc>(key, isStoredDoc, 'a document');
   if (!doc) return null;
-  // Desktop list entries carry no content; it's read from the file by initDesktop().
-  return doc.filePath ? { ...doc, content: EMPTY_DOC, status: 'loading' } : { ...doc, status: 'ready' };
+  // These list entries carry no content; initDesktop() reads it from the file, and initBrowser() from IndexedDB.
+  return doc.filePath || doc.contentStore === 'idb' ? { ...doc, content: EMPTY_DOC, status: 'loading' } : { ...doc, status: 'ready' };
 }
 
 export function readProjectEntry(key: string): Project | null {
@@ -173,6 +173,15 @@ export function load(): AppState {
     fileNotices: [],
   };
 }
+
+/** What goes in a document's localStorage entry: everything but the text, where that's in a file or in IndexedDB. */
+function listEntry(doc: WritingDoc) {
+  const { status: _status, unreadable: _unreadable, revision: _revision, ...stored } = doc;
+  return doc.filePath || doc.contentStore === 'idb' ? { ...stored, content: undefined } : stored;
+}
+
+/** Stores a document's localStorage entry. Gives whether it was stored. If not, the writer has been told. */
+export const writeListEntry = (doc: WritingDoc) => write(DOC_PREFIX + doc.id, listEntry(doc));
 
 /** Gives whether it was stored. If not, the writer has been told. */
 export function write(key: string, value: unknown): boolean {

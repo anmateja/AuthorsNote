@@ -11,7 +11,9 @@ import type { SpellLanguage } from '../desktop';
 
 /**
  * Where a document's content is:
- * - web app: in localStorage with everything else (status is always 'ready').
+ * - web app: in IndexedDB (`contentStore` is 'idb'), with only the list entry in localStorage, and
+ *   read at startup ('loading'). Where the browser has no IndexedDB it's in localStorage with
+ *   everything else, and the status is always 'ready'.
  * - desktop app: in its own file at `filePath`. localStorage keeps only the
  *   list entry, and the content is read from the file at startup ('loading'),
  *   or marked 'missing' if the file has gone.
@@ -30,6 +32,8 @@ export interface WritingDoc {
   updatedAt: number;
   /** Desktop only: the file holding this document. */
   filePath?: string;
+  /** Web app only: the text is in IndexedDB, not in this document's localStorage entry. */
+  contentStore?: 'idb';
   /**
    * Desktop only: what the file said when the app last read or wrote it (see revisionOf in
    * electron/files.mjs). A save gives it back, so a change made by something else isn't overwritten unawares.
