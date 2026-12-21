@@ -242,7 +242,7 @@ The old binary `.doc` format and Apple `.pages` files aren't supported. Save the
 
 ## Website
 
-`site/` is the project's website: plain HTML and CSS with no build step, so it can be hosted anywhere that serves static files. To preview it, run `npx vite site`. Its screenshots (`site/images/`) are of the browser version with made-up writing, so retake them if the interface changes a lot. The "Try it in your browser" buttons link to `app/`, where the web version is meant to be hosted, and "Download" links to the latest release on GitHub.
+`site/` is the project's website: plain HTML and CSS with no build step, so it can be hosted anywhere that serves static files. To preview it, run `npx vite site`. Its screenshots (`site/images/`) are of the browser version with made-up writing, so retake them if the interface changes a lot. The "Try it in your browser" buttons link to `app/`. The `Pages` workflow (`.github/workflows/pages.yml`) publishes `site/` to GitHub Pages on every merge to `main` that touches the site or the app, with the web version built for the `/app/` sub-folder (set `AN_BASE` to build for another one). That copy uses hash URLs (`#/write/…`), as Pages can't fall back to `index.html` for a path it doesn't know. "Download" links to "Download" links to the latest release on GitHub.
 
 ## Contributing
 
